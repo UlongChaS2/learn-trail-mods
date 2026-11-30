@@ -169,6 +169,7 @@ test('없는 주제를 부르면 목록을 알려 준다', async $ => {
 
   const res = await run($, 'trail-recall', 'nosuch')
   expect(res.text).toContain('Hikari 풀')
+  expect(res.text).toContain('(/trail-recall 1.1)')
 })
 
 /** 끝난 주제는 버린다 — 모델이 clear 로, 사람이 /trail-drop 으로 */
@@ -435,7 +436,7 @@ test('남은 주제가 있으면 지운 번호를 건너뛴다', async $ => {
   await run($, 'trail')
   await $.tool.call({ tool: TOOL, action: 'set', title: 'A 주제', items: ['가'] })
   await $.tool.call({ tool: TOOL, action: 'set', title: 'B 주제', items: ['가'] })
-  await run($, 'trail', 'drop 1')
+  await run($, 'trail-drop', '1')
 
   const res = await $.tool.call({ tool: TOOL, action: 'set', title: 'C 주제', items: ['가'] })
   expect(res.text).toContain('/trail-recall 3.1')
@@ -452,7 +453,7 @@ test('전부 지우면 다음 주제는 1번이다', async $ => {
   for (const t of ['가 주제', '나 주제', '다 주제']) {
     await $.tool.call({ tool: TOOL, action: 'set', title: t, items: ['하나'] })
   }
-  const dropped = await run($, 'trail', 'drop all')
+  const dropped = await run($, 'trail-drop', 'all')
   expect(dropped.text).toContain('1번부터')
 
   const res = await $.tool.call({ tool: TOOL, action: 'set', title: '새 주제', items: ['하나'] })
@@ -643,18 +644,16 @@ test('/trail-drop은 항목·목록·범위 및 전체 삭제 오타를 거부�
   expect((await run($, 'trail-recall', '2')).text).toContain('Multi 주제 1-2')
 })
 
-const mockSessionStart = (on: Parameters<TestBody>[1], unavailableCommand?: string) => {
+const mockSessionStart = (on: Parameters<TestBody>[1]) => {
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('tool.register', () => ({ value: { tool: TOOL } }))
-  on('command.register', (_, e) => {
-    if (e.name === unavailableCommand) throw new Error('Command is already registered')
-    return { value: { command: e.name } }
-  })
+  on('command.register', (_, e) => ({ value: { command: e.name } }))
 }
 
-test('다른 플러그인이 /recall · /drop 을 써도 /trail-recall · /trail-drop 으로 등록된다', async ($, on) => {
-  mockSessionStart(on, 'recall')
+test('명령은 /trail-recall · /trail-drop 이름으로만 등록하고 남의 /drop 은 건드리지 않는다', async ($, on) => {
   const registered: string[] = []
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('tool.register', () => ({ value: { tool: TOOL } }))
   on('command.register', (_, e) => {
     registered.push(e.name)
     return { value: { command: e.name } }
@@ -663,15 +662,15 @@ test('다른 플러그인이 /recall · /drop 을 써도 /trail-recall · /trail
 
   await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: true })
   await seeded($)
-  expect(registered).toEqual(expect.arrayContaining(['trail-recall', 'trail-drop']))
-  expect(registered).not.toContain('recall')
-  expect(registered).not.toContain('drop')
+  expect(registered.sort()).toEqual(['trail', 'trail-drop', 'trail-recall'])
 
   const ui = await mountTrail($)
   expect(await ui.find({ type: 'Text', text: '/trail-recall 1.1,3' })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: '/trail-recall 1.2-4' })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: '/trail-drop 1' })).toBeDefined()
   expect((await run($, 'drop', 'all')).text).toBe('다른 도구의 명령')
+  expect((await run($, 'trail', 'drop 1')).text).toContain('/trail-drop 로 바뀌었습니다')
+  expect((await run($, 'trail-recall', '1.1')).text).toContain('본문-가')
   expect((await run($, 'trail-drop', 'all')).text).toContain('전부 지웠습니다')
 })
 
@@ -874,7 +873,7 @@ test('곁가지는 2a · 2b 로, 지운 자리를 채운다', async $ => {
   expect((await $.tool.call({ tool: TOOL, action: 'set', title: '셋', items: ['가'] })).text).toContain('/trail-recall 3.1')
 
   // 2b 를 지우면 다음 곁가지가 다시 2b
-  expect((await run($, 'trail', 'drop 2b')).text).toContain('2b. 둘째')
+  expect((await run($, 'trail-drop', '2b')).text).toContain('2b. 둘째')
   await run($, 'trail-recall', '2.1')
   expect((await $.tool.call({ tool: TOOL, action: 'push', label: '새 둘째' })).text).toContain('/trail-recall 2b')
 })

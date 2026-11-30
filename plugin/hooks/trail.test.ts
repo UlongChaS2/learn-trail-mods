@@ -46,12 +46,12 @@ test('set 이 목차를 깔고 부를 이름을 만든다', async $ => {
 
   expect(res.text).toContain('목차 2개')
   // "Hikari 커넥션 풀" → hikari. 번호만 외우게 하면 주제가 여럿일 때 못 찾는다
-  expect(res.text).toContain('/recall 1.1')
-  expect((await run($, 'recall', 'hikari 2')).text).toContain('2. 무엇을 하나')
+  expect(res.text).toContain('/trail-recall 1.1')
+  expect((await run($, 'trail-recall', 'hikari 2')).text).toContain('2. 무엇을 하나')
 })
 
 /**
- * 곁가지는 주제 하나로 남는다 — 닫아도 /recall 로 다시 본다.
+ * 곁가지는 주제 하나로 남는다 — 닫아도 /trail-recall 로 다시 본다.
  *
  * 예전에는 이름표만 쌓고 pop 하면 그마저 지웠다. 곁가지 답은 다시 볼 길이 없었다(2026-10-14).
  */
@@ -62,17 +62,17 @@ test('push 로 곁가지 주제를 열고 pop 으로 부모에 돌아온다', as
   const pushed = await $.tool.call({ tool: TOOL, action: 'push', label: '커넥션 풀이 뭔지' })
   expect(pushed.text).toContain('곁가지 열림')
   // 곁가지는 큰 주제 번호를 가져가지 않는다 — 1번에서 갈라졌으니 1a
-  expect(pushed.text).toContain('/recall 1a')
+  expect(pushed.text).toContain('/trail-recall 1a')
 
   const popped = await $.tool.call({ tool: TOOL, action: 'pop' })
   expect(popped.text).toContain('곁가지 닫음')
 
   // 지금 자리는 부모다 — 다음 곁가지는 또 부모에서 갈라진다
-  const bare = await run($, 'recall')
+  const bare = await run($, 'trail-recall')
   expect(bare.text).toContain('x y — 1. 하나')
 
   // 닫은 뒤에도 남아 있고, 어디서 갈라졌는지 말한다. 한 칸짜리면 질문이 곧 항목이다
-  const again = await run($, 'recall', '1a')
+  const again = await run($, 'trail-recall', '1a')
   expect(again.text).toContain('1.1 의 곁가지')
   expect(again.text).toContain('1. 커넥션 풀이 뭔지')
 })
@@ -83,7 +83,7 @@ test('push 에 items 를 주면 곁가지 목차가 된다', async $ => {
   await $.tool.call({ tool: TOOL, action: 'set', title: 'nginx', items: ['하나', '둘'] })
   await $.tool.call({ tool: TOOL, action: 'push', label: '톰캣은 왜', items: ['목적', '스레드', '장애'] })
 
-  const res = await run($, 'recall', '1a.3')
+  const res = await run($, 'trail-recall', '1a.3')
   expect(res.text).toContain('톰캣은 왜 (1.1 의 곁가지) — 3. 장애')
 })
 
@@ -115,7 +115,7 @@ test('본문이 아직 없으면 그렇다고 말한다', async $ => {
   await $.tool.call({ tool: TOOL, action: 'set', title: 'Hikari 풀', items: ['왜', '무엇'] })
 
 
-  const res = await run($, 'recall')
+  const res = await run($, 'trail-recall')
   expect(res.text).toContain('1. 왜')
   expect(res.text).toContain('아직 설명이 저장되지 않았습니다')
 })
@@ -131,7 +131,7 @@ test('연달아 불러도 계속 답한다', async $ => {
   await $.tool.call({ tool: TOOL, action: 'set', title: 'Pool 얘기', items: ['하나', '둘'] })
 
   for (let n = 0; n < 3; n++) {
-    const res = await run($, 'recall')
+    const res = await run($, 'trail-recall')
     expect(res.text).toContain('Pool 얘기')
   }
 })
@@ -143,11 +143,11 @@ test('주제와 번호로 찾는다', async $ => {
   await $.tool.call({ tool: TOOL, action: 'focus', index: 3 })
 
   // 패널에 찍힌 주소를 그대로 친다
-  const byNo = await run($, 'recall', '1.3')
+  const byNo = await run($, 'trail-recall', '1.3')
   expect(byNo.text).toContain('3. 다')
 
   // 번호가 기억 안 나면 이름으로도 찾는다. 앞부분만 쳐도 된다
-  const byName = await run($, 'recall', 'vert 3')
+  const byName = await run($, 'trail-recall', 'vert 3')
   expect(byName.text).toContain('3. 다')
 })
 
@@ -158,7 +158,7 @@ test('새 주제를 깔아도 앞 주제가 남아 있다', async $ => {
 
   await $.tool.call({ tool: TOOL, action: 'set', title: 'Jasypt 열쇠', items: ['가'] })
 
-  const old = await run($, 'recall', '1.1')
+  const old = await run($, 'trail-recall', '1.1')
   expect(old.text).toContain('Hikari 풀')
 })
 
@@ -167,11 +167,12 @@ test('없는 주제를 부르면 목록을 알려 준다', async $ => {
   await run($, 'trail')
   await $.tool.call({ tool: TOOL, action: 'set', title: 'Hikari 풀', items: ['가'] })
 
-  const res = await run($, 'recall', 'nosuch')
+  const res = await run($, 'trail-recall', 'nosuch')
   expect(res.text).toContain('Hikari 풀')
+  expect(res.text).toContain('(/trail-recall 1.1)')
 })
 
-/** 끝난 주제는 버린다 — 모델이 clear 로, 사람이 /trail drop 으로 */
+/** 끝난 주제는 버린다 — 모델이 clear 로, 사람이 /trail-drop 으로 */
 test('clear 로 지금 주제를 지운다', async $ => {
   await run($, 'trail')
   await $.tool.call({ tool: TOOL, action: 'set', title: 'Temp 주제', items: ['가'] })
@@ -180,27 +181,27 @@ test('clear 로 지금 주제를 지운다', async $ => {
   expect(res.text).toContain('지움')
 })
 
-test('/trail drop 으로 번호를 찍어 지운다', async $ => {
+test('/trail-drop 으로 번호를 찍어 지운다', async $ => {
   await run($, 'trail')
   await $.tool.call({ tool: TOOL, action: 'set', title: 'Alpha 주제', items: ['가'] })
   await $.tool.call({ tool: TOOL, action: 'set', title: 'Beta 주제', items: ['가'] })
 
-  const dropped = await run($, 'trail', 'drop 1')
+  const dropped = await run($, 'trail-drop', '1')
   expect(dropped.text).toContain('지웠습니다')
 
   // 지운 것은 더 이상 안 나온다
-  const gone = await run($, 'recall', '1.1')
+  const gone = await run($, 'trail-recall', '1.1')
   expect(gone.text).toContain('1번 주제가 없습니다')
 })
 
-test('/drop all 로 전부 지운다', async $ => {
+test('/trail-drop all 로 전부 지운다', async $ => {
   await run($, 'trail')
   await $.tool.call({ tool: TOOL, action: 'set', title: 'Gamma 주제', items: ['가'] })
 
-  const res = await run($, 'drop', 'all')
+  const res = await run($, 'trail-drop', 'all')
   expect(res.text).toContain('전부 지웠습니다')
 
-  const after = await run($, 'recall')
+  const after = await run($, 'trail-recall')
   expect(after.text).toContain('아직 들고 있는 주제가 없습니다')
 })
 
@@ -220,7 +221,7 @@ test('꺼져 있으면 아무것도 쌓지 않는다', async $ => {
 
   expect(res.text).toContain('꺼져 있다')
 
-  const after = await run($, 'recall')
+  const after = await run($, 'trail-recall')
   expect(after.text).toContain('아직 들고 있는 주제가 없습니다')
 })
 
@@ -235,14 +236,14 @@ test('/trail 하면 쌓기 시작한다', async $ => {
   const off = await run($, 'trail', 'off')
   expect(off.text).toContain('그만 쌓습니다')
 
-  const still = await run($, 'recall', '1.1')
+  const still = await run($, 'trail-recall', '1.1')
   expect(still.text).toContain('Hikari 풀')
 })
 
 /**
  * 옛 모양으로 저장돼 있던 것을 버리지 않는다.
  *
- * 주소를 이름에서 번호로 바꿀 때 쌓여 있던 것들이 "undefined." 로 찍히고 /recall 로도
+ * 주소를 이름에서 번호로 바꿀 때 쌓여 있던 것들이 "undefined." 로 찍히고 /trail-recall 로도
  * 안 불렸다. 쌓는 데 시간이 든 것들이라 번호를 매겨 끌어올린다.
  *
  * 저장소를 통째로 흉내 내는 대신 끌어올리는 함수만 본다 — 하네스에 $.store 가 없다.
@@ -344,7 +345,7 @@ test('묵은 주제 — 7일이 안 됐으면 묻지 않는다', async () => {
 /**
  * 곁가지 답은 곁가지에 담기고 부모 본문은 그대로다.
  *
- * 부모를 덮어쓰면 /recall 했을 때 원래 설명 대신 곁가지 답이 나온다. 곁가지가 지금 주제가
+ * 부모를 덮어쓰면 /trail-recall 했을 때 원래 설명 대신 곁가지 답이 나온다. 곁가지가 지금 주제가
  * 되므로 담는 곳이 처음부터 다르다.
  */
 test('곁가지에 들어가 있으면 곁가지에 담는다', async () => {
@@ -402,22 +403,22 @@ test('/trail off 뒤에는 도구가 쌓지 않고 /trail 로 켜라고 한다',
 })
 
 /** 없는 항목 번호는 없다고 말한다 — 조용히 1번을 보여 주면 그게 맞는 글인 줄 안다 */
-test('/recall 에 없는 항목 번호를 주면 없다고 한다', async $ => {
+test('/trail-recall 에 없는 항목 번호를 주면 없다고 한다', async $ => {
   await run($, 'trail')
   await $.tool.call({ tool: TOOL, action: 'set', title: 'Range 주제', items: ['가', '나'] })
 
-  const res = await run($, 'recall', '1.9')
+  const res = await run($, 'trail-recall', '1.9')
   expect(res.text).toContain('9번 항목이 없습니다')
   expect(res.text).toContain('1 ~ 2')
 })
 
 /** 항목을 옮기면 패널의 "지금" 이 따라간다 — 번호로 불렀을 때와 같은 자리를 보여 준다 */
-test('focus 로 옮긴 자리를 /recall 이 그대로 보여 준다', async $ => {
+test('focus 로 옮긴 자리를 /trail-recall 이 그대로 보여 준다', async $ => {
   await run($, 'trail')
   await $.tool.call({ tool: TOOL, action: 'set', title: 'Focus 주제', items: ['가', '나', '다'] })
   await $.tool.call({ tool: TOOL, action: 'focus', index: 3 })
 
-  const res = await run($, 'recall')
+  const res = await run($, 'trail-recall')
   expect(res.text).toContain('3. 다')
 })
 
@@ -435,10 +436,10 @@ test('남은 주제가 있으면 지운 번호를 건너뛴다', async $ => {
   await run($, 'trail')
   await $.tool.call({ tool: TOOL, action: 'set', title: 'A 주제', items: ['가'] })
   await $.tool.call({ tool: TOOL, action: 'set', title: 'B 주제', items: ['가'] })
-  await run($, 'trail', 'drop 1')
+  await run($, 'trail-drop', '1')
 
   const res = await $.tool.call({ tool: TOOL, action: 'set', title: 'C 주제', items: ['가'] })
-  expect(res.text).toContain('/recall 3.1')
+  expect(res.text).toContain('/trail-recall 3.1')
 })
 
 
@@ -452,11 +453,11 @@ test('전부 지우면 다음 주제는 1번이다', async $ => {
   for (const t of ['가 주제', '나 주제', '다 주제']) {
     await $.tool.call({ tool: TOOL, action: 'set', title: t, items: ['하나'] })
   }
-  const dropped = await run($, 'trail', 'drop all')
+  const dropped = await run($, 'trail-drop', 'all')
   expect(dropped.text).toContain('1번부터')
 
   const res = await $.tool.call({ tool: TOOL, action: 'set', title: '새 주제', items: ['하나'] })
-  expect(res.text).toContain('/recall 1.1')
+  expect(res.text).toContain('/trail-recall 1.1')
 })
 
 test('낱개로 지워 하나도 안 남아도 1번부터다', async () => {
@@ -533,7 +534,7 @@ test('표시 없는 머리말만 있는 답도 나눈다', async () => {
 /**
  * 도구를 안 부른 턴의 답은 본문이 아니다.
  *
- * 2026-10-13: `/recall 1.1` 로 커서가 1번에 간 뒤 recall 기능 얘기를 했더니, 그 답이
+ * 2026-10-13: `/trail-recall 1.1` 로 커서가 1번에 간 뒤 recall 기능 얘기를 했더니, 그 답이
  * 1번 본문("백엔드가 하는 일")을 덮어썼다.
  */
 test('이번 턴에 trail 을 안 불렀으면 본문으로 담지 않는다', async () => {
@@ -588,94 +589,89 @@ const mountTrail = ($: Engine) => $.ui.mount({
   },
 })
 
-test('/drop 1은 주제와 그 아래 곁가지를 지운다', async $ => {
+test('/trail-drop 1은 주제와 그 아래 곁가지를 지운다', async $ => {
   await seeded($)
   await $.tool.call({ tool: TOOL, action: 'push', label: '곁가지' })
   await $.tool.call({ tool: TOOL, action: 'push', label: '하위 곁가지' })
   await $.tool.call({ tool: TOOL, action: 'set', title: '남길 주제', items: ['하나'] })
 
-  expect((await run($, 'drop', '1')).text).toContain('1. Multi 주제')
+  expect((await run($, 'trail-drop', '1')).text).toContain('1. Multi 주제')
   for (const id of ['1', '1a', '1aa']) {
-    expect((await run($, 'recall', id)).text).toContain('주제가 없습니다')
+    expect((await run($, 'trail-recall', id)).text).toContain('주제가 없습니다')
   }
-  expect((await run($, 'recall', '2')).text).toContain('남길 주제')
+  expect((await run($, 'trail-recall', '2')).text).toContain('남길 주제')
 })
 
-test('/drop 2a는 곁가지와 그 아래 곁가지만 지운다', async $ => {
+test('/trail-drop 2a는 곁가지와 그 아래 곁가지만 지운다', async $ => {
   await seeded($)
   await $.tool.call({ tool: TOOL, action: 'set', title: '둘째 주제', items: ['하나'] })
   await $.tool.call({ tool: TOOL, action: 'push', label: '곁가지' })
   await $.tool.call({ tool: TOOL, action: 'push', label: '하위 곁가지' })
 
-  expect((await run($, 'drop', '2a')).text).toContain('2a. 곁가지')
-  expect((await run($, 'recall', '2a')).text).toContain('주제가 없습니다')
-  expect((await run($, 'recall', '2aa')).text).toContain('주제가 없습니다')
-  expect((await run($, 'recall', '2')).text).toContain('둘째 주제')
+  expect((await run($, 'trail-drop', '2a')).text).toContain('2a. 곁가지')
+  expect((await run($, 'trail-recall', '2a')).text).toContain('주제가 없습니다')
+  expect((await run($, 'trail-recall', '2aa')).text).toContain('주제가 없습니다')
+  expect((await run($, 'trail-recall', '2')).text).toContain('둘째 주제')
 })
 
-test('/drop은 숫자로 끝나는 정확한 제목을 먼저 선택한다', async $ => {
+test('/trail-drop은 숫자로 끝나는 정확한 제목을 먼저 선택한다', async $ => {
   await run($, 'trail')
   await $.tool.call({ tool: TOOL, action: 'set', title: 'HTTP', items: ['요청', '응답'] })
   await $.tool.call({ tool: TOOL, action: 'set', title: 'HTTP 2', items: ['프레임'] })
   await $.tool.call({ tool: TOOL, action: 'set', title: 'HTTP 2 설정', items: ['연결'] })
 
-  expect((await run($, 'drop', 'http 2')).text).toBe('2. HTTP 2 — 지웠습니다.')
-  expect((await run($, 'recall', '1.2')).text).toContain('2. 응답')
-  expect((await run($, 'recall', '2')).text).toContain('주제가 없습니다')
-  expect((await run($, 'trail', 'drop HTTP 2 설')).text).toBe('3. HTTP 2 설정 — 지웠습니다.')
+  expect((await run($, 'trail-drop', 'http 2')).text).toBe('2. HTTP 2 — 지웠습니다.')
+  expect((await run($, 'trail-recall', '1.2')).text).toContain('2. 응답')
+  expect((await run($, 'trail-recall', '2')).text).toContain('주제가 없습니다')
+  expect((await run($, 'trail-drop', 'HTTP 2 설')).text).toBe('3. HTTP 2 설정 — 지웠습니다.')
 })
 
-test('/drop과 /trail drop은 항목·목록·범위 및 전체 삭제 오타를 거부한다', async $ => {
+test('/trail-drop은 항목·목록·범위 및 전체 삭제 오타를 거부한다', async $ => {
   await seeded($)
   await $.tool.call({ tool: TOOL, action: 'set', title: 'Multi 주제 1-2', items: ['하나'] })
 
-  for (const command of ['drop', 'trail']) {
-    const drop = (args: string) => run($, command, command === 'drop' ? args : 'drop ' + args)
-    expect((await drop('Multi')).text).toContain('주제가 여러 개')
-    for (const args of ['1.2', '1.', '1.1 2', '1,3', '1.1,3', '1.2-3', '2a.1', '1,3 2', '2 1,3', 'Multi 주제 2', '2 Multi 주제', 'Multi 주제 1-2']) {
-      expect((await drop(args)).text).toContain('주제 단위로만')
-    }
-    const name = command === 'drop' ? '/drop' : '/trail drop'
-    expect((await drop('all 뒤에 추가 입력')).text).toContain(name + ' all만 입력하세요')
+  const drop = (args: string) => run($, 'trail-drop', args)
+  expect((await drop('Multi')).text).toContain('주제가 여러 개')
+  for (const args of ['1.2', '1.', '1.1 2', '1,3', '1.1,3', '1.2-3', '2a.1', '1,3 2', '2 1,3', 'Multi 주제 2', '2 Multi 주제', 'Multi 주제 1-2']) {
+    expect((await drop(args)).text).toContain('주제 단위로만')
   }
+  expect((await drop('all 뒤에 추가 입력')).text).toContain('/trail-drop all만 입력하세요')
 
-  const full = await run($, 'recall', '1')
+  const full = await run($, 'trail-recall', '1')
   expect(full.text).toContain('전체 3개')
   expect(full.text).toContain('본문-가')
   expect(full.text).toContain('본문-다')
-  expect((await run($, 'recall', '2')).text).toContain('Multi 주제 1-2')
+  expect((await run($, 'trail-recall', '2')).text).toContain('Multi 주제 1-2')
 })
 
-const mockSessionStart = (on: Parameters<TestBody>[1], unavailableCommand?: string) => {
+const mockSessionStart = (on: Parameters<TestBody>[1]) => {
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('tool.register', () => ({ value: { tool: TOOL } }))
+  on('command.register', (_, e) => ({ value: { command: e.name } }))
+}
+
+test('명령은 /trail-recall · /trail-drop 이름으로만 등록하고 남의 /drop 은 건드리지 않는다', async ($, on) => {
+  const registered: string[] = []
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('tool.register', () => ({ value: { tool: TOOL } }))
   on('command.register', (_, e) => {
-    if (e.name === unavailableCommand) throw new Error('Command is already registered')
+    registered.push(e.name)
     return { value: { command: e.name } }
   })
-}
-
-test('/drop 이름이 이미 쓰이면 패널에서 /trail drop을 안내한다', async ($, on) => {
-  mockSessionStart(on, 'drop')
   on('command.run', { command: 'drop' }, () => ({ text: '다른 도구의 명령' }))
-  let filled = ''
-  on('prompt.fill', (_, e) => {
-    filled = e.text
-    return { isFilled: true }
-  })
 
   await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: true })
   await seeded($)
-  const ui = await mountTrail($)
-  expect(await ui.find({ type: 'Text', text: '/trail drop 1' })).toBeDefined()
-  expect(await ui.find({ type: 'Button', text: '/trail drop all' })).toBeDefined()
-  await ui.press({ key: 'drop-all' })
-  expect(filled).toBe('/trail drop all')
+  expect(registered.sort()).toEqual(['trail', 'trail-drop', 'trail-recall'])
 
+  const ui = await mountTrail($)
+  expect(await ui.find({ type: 'Text', text: '/trail-recall 1.1,3' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: '/trail-recall 1.2-4' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: '/trail-drop 1' })).toBeDefined()
   expect((await run($, 'drop', 'all')).text).toBe('다른 도구의 명령')
-  expect((await run($, 'recall', '1.1')).text).toContain('본문-가')
-  expect((await run($, 'trail', 'drop all')).text).toContain('전부 지웠습니다')
-  expect((await run($, 'recall', '1')).text).toContain('주제가 없습니다')
+  expect((await run($, 'trail', 'drop 1')).text).toContain('/trail-drop 로 바뀌었습니다')
+  expect((await run($, 'trail-recall', '1.1')).text).toContain('본문-가')
+  expect((await run($, 'trail-drop', 'all')).text).toContain('전부 지웠습니다')
 })
 
 test('새 세션에서는 지난 주제를 명시적으로 고르기 전까지 현재 주제가 없다', async ($, on) => {
@@ -689,14 +685,14 @@ test('새 세션에서는 지난 주제를 명시적으로 고르기 전까지 �
   mockSessionStart(on)
   await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: true })
 
-  expect((await run($, 'drop')).text).toContain('아직 들고 있는 주제가 없습니다')
+  expect((await run($, 'trail-drop')).text).toContain('아직 들고 있는 주제가 없습니다')
   expect((await $.tool.call({ tool: TOOL, action: 'focus', index: 2 })).text).toBe('목차가 없다')
   expect((await $.tool.call({ tool: TOOL, action: 'push', label: '새 곁가지' })).text).toBe('목차가 없다')
 
-  expect((await run($, 'recall', '1a.1')).text).toContain('1. 가')
+  expect((await run($, 'trail-recall', '1a.1')).text).toContain('1. 가')
   expect((await $.tool.call({ tool: TOOL, action: 'focus', index: 2 })).text).toContain('2번으로')
   expect((await $.tool.call({ tool: TOOL, action: 'push', label: '새 곁가지' })).text).toContain('곁가지 열림')
-  expect((await run($, 'drop')).text).toContain('1aa. 새 곁가지')
+  expect((await run($, 'trail-drop')).text).toContain('1aa. 새 곁가지')
 })
 
 test('같은 세션을 다시 열면 현재 곁가지와 항목을 복원한다', async ($, on) => {
@@ -710,11 +706,11 @@ test('같은 세션을 다시 열면 현재 곁가지와 항목을 복원한다'
   mockSessionStart(on)
   await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: true })
 
-  expect((await run($, 'recall')).text).toContain('2. 나')
-  expect((await run($, 'trail', 'drop')).text).toContain('1a.')
+  expect((await run($, 'trail-recall')).text).toContain('2. 나')
+  expect((await run($, 'trail-drop')).text).toContain('1a.')
 })
 
-test('/trail drop 은 지운 주제와 같은 세션의 남은 주제로 이동한다', async ($, on) => {
+test('/trail-drop 은 지운 주제와 같은 세션의 남은 주제로 이동한다', async ($, on) => {
   mock.store(on, { trails: {
     on: true, current: '', nextNo: 2, collapsed: [], kept: [],
     byTopic: { '1': topic(1, { title: '이전 세션 주제', sessionId: 'old' }) },
@@ -724,10 +720,10 @@ test('/trail drop 은 지운 주제와 같은 세션의 남은 주제로 이동�
   await $.tool.call({ tool: TOOL, action: 'set', title: '첫 주제', items: ['가'] })
   await $.tool.call({ tool: TOOL, action: 'set', title: '둘째 주제', items: ['나'] })
 
-  expect((await run($, 'trail', 'drop')).text).toBe('3. 둘째 주제 — 지웠습니다.')
-  expect((await run($, 'trail', 'drop')).text).toBe('2. 첫 주제 — 지웠습니다.')
-  expect((await run($, 'trail', 'drop')).text).toContain('아직 들고 있는 주제가 없습니다')
-  expect((await run($, 'recall', '1.1')).text).toContain('이전 세션 주제')
+  expect((await run($, 'trail-drop')).text).toBe('3. 둘째 주제 — 지웠습니다.')
+  expect((await run($, 'trail-drop')).text).toBe('2. 첫 주제 — 지웠습니다.')
+  expect((await run($, 'trail-drop')).text).toContain('아직 들고 있는 주제가 없습니다')
+  expect((await run($, 'trail-recall', '1.1')).text).toContain('이전 세션 주제')
 })
 
 test('Learning Trail에서 이전 세션은 접히고 오래된 주제는 안내 아래에만 나온다', async ($, on) => {
@@ -767,18 +763,18 @@ test('Learning Trail에서 이전 세션은 접히고 오래된 주제는 안내
   expect(await ui.find({ type: 'Button', text: '1. 이전 세션 주제' })).toBeDefined()
   expect(await ui.findAll({ type: 'Button', text: '3. 오래된 주제' })).toHaveLength(1)
   await ui.press({ key: history?.key ?? '' })
-  expect((await run($, 'recall', '1.1')).text).toContain('이전 세션 주제')
+  expect((await run($, 'trail-recall', '1.1')).text).toContain('이전 세션 주제')
   expect(await ui.find({ type: 'Button', text: '1.1 가' })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: '/drop 1' })).toBeDefined()
-  expect(await ui.find({ type: 'Button', text: '/drop all' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: '/trail-drop 1' })).toBeDefined()
+  expect(await ui.find({ type: 'Button', text: '/trail-drop all' })).toBeDefined()
   await ui.press({ key: 'drop-all' })
-  expect(filled).toBe('/drop all')
-  expect((await run($, 'recall', '4.1')).text).toContain('현재 세션 주제')
+  expect(filled).toBe('/trail-drop all')
+  expect((await run($, 'trail-recall', '4.1')).text).toContain('현재 세션 주제')
 })
 
-test('/recall 주제번호 는 그 주제 전체를 보여 준다', async $ => {
+test('/trail-recall 주제번호 는 그 주제 전체를 보여 준다', async $ => {
   await seeded($)
-  const res = await run($, 'recall', '1')
+  const res = await run($, 'trail-recall', '1')
   expect(res.text).toContain('전체 3개')
   expect(res.text).toContain('본문-가')
   expect(res.text).toContain('본문-다')
@@ -787,30 +783,30 @@ test('/recall 주제번호 는 그 주제 전체를 보여 준다', async $ => {
   expect(res.text).toContain('아직 설명이 저장되지 않았습니다')
 })
 
-test('/recall 1.1,3 · 1.2-3 은 고른 항목만 보여 준다', async $ => {
+test('/trail-recall 1.1,3 · 1.2-3 은 고른 항목만 보여 준다', async $ => {
   await seeded($)
-  const list = await run($, 'recall', '1.1,3')
+  const list = await run($, 'trail-recall', '1.1,3')
   expect(list.text).toContain('1, 3번')
   expect(list.text).toContain('본문-가')
   expect(list.text).toContain('본문-다')
   expect(list.text).not.toContain('2. 나')
 
-  const range = await run($, 'recall', '1.2-3')
+  const range = await run($, 'trail-recall', '1.2-3')
   expect(range.text).toContain('2, 3번')
   expect(range.text).not.toContain('본문-가')
 
-  const spaced = await run($, 'recall', '1. 2-3')
+  const spaced = await run($, 'trail-recall', '1. 2-3')
   expect(spaced.text).toContain('2, 3번')
   expect(spaced.text).not.toContain('본문-가')
 })
 
-test('/recall 은 묶음과 주제 번호를 어느 순서로 적어도 같은 항목을 보여 준다', async $ => {
+test('/trail-recall 은 묶음과 주제 번호를 어느 순서로 적어도 같은 항목을 보여 준다', async $ => {
   await seeded($)
   await $.tool.call({ tool: TOOL, action: 'set', title: '다른 주제', items: ['라', '마', '바'] })
 
   for (const args of ['1,3 2', '2 1,3']) {
-    await run($, 'recall', '1')
-    const result = await run($, 'recall', args)
+    await run($, 'trail-recall', '1')
+    const result = await run($, 'trail-recall', args)
     expect(result.text).toContain('다른 주제 — 1, 3번')
     expect(result.text).toContain('1. 라')
     expect(result.text).toContain('3. 바')
@@ -818,16 +814,16 @@ test('/recall 은 묶음과 주제 번호를 어느 순서로 적어도 같은 �
   }
 })
 
-test('/recall 묶음에 없는 번호가 섞이면 무엇이 없는지 말한다', async $ => {
+test('/trail-recall 묶음에 없는 번호가 섞이면 무엇이 없는지 말한다', async $ => {
   await seeded($)
-  const res = await run($, 'recall', '1.2,8,9')
+  const res = await run($, 'trail-recall', '1.2,8,9')
   expect(res.text).toContain('8, 9번 항목이 없습니다')
   expect(res.text).toContain('1 ~ 3')
 })
 
-test('/recall 을 못 읽으면 쓰는 법을 알려 준다', async $ => {
+test('/trail-recall 을 못 읽으면 쓰는 법을 알려 준다', async $ => {
   await seeded($)
-  const res = await run($, 'recall', '1.3-1')
+  const res = await run($, 'trail-recall', '1.3-1')
   expect(res.text).toContain('읽을 수 없습니다')
   expect(res.text).toContain('1.1,3')
 })
@@ -868,18 +864,18 @@ test('곁가지는 2a · 2b 로, 지운 자리를 채운다', async $ => {
   await $.tool.call({ tool: TOOL, action: 'set', title: '하나', items: ['가'] })
   await $.tool.call({ tool: TOOL, action: 'set', title: '둘', items: ['가', '나'] })
 
-  expect((await $.tool.call({ tool: TOOL, action: 'push', label: '첫 곁가지' })).text).toContain('/recall 2a')
+  expect((await $.tool.call({ tool: TOOL, action: 'push', label: '첫 곁가지' })).text).toContain('/trail-recall 2a')
   await $.tool.call({ tool: TOOL, action: 'pop' })
-  expect((await $.tool.call({ tool: TOOL, action: 'push', label: '둘째' })).text).toContain('/recall 2b')
+  expect((await $.tool.call({ tool: TOOL, action: 'push', label: '둘째' })).text).toContain('/trail-recall 2b')
   await $.tool.call({ tool: TOOL, action: 'pop' })
 
   // 큰 주제는 3번으로 이어진다
-  expect((await $.tool.call({ tool: TOOL, action: 'set', title: '셋', items: ['가'] })).text).toContain('/recall 3.1')
+  expect((await $.tool.call({ tool: TOOL, action: 'set', title: '셋', items: ['가'] })).text).toContain('/trail-recall 3.1')
 
   // 2b 를 지우면 다음 곁가지가 다시 2b
-  expect((await run($, 'trail', 'drop 2b')).text).toContain('2b. 둘째')
-  await run($, 'recall', '2.1')
-  expect((await $.tool.call({ tool: TOOL, action: 'push', label: '새 둘째' })).text).toContain('/recall 2b')
+  expect((await run($, 'trail-drop', '2b')).text).toContain('2b. 둘째')
+  await run($, 'trail-recall', '2.1')
+  expect((await $.tool.call({ tool: TOOL, action: 'push', label: '새 둘째' })).text).toContain('/trail-recall 2b')
 })
 
 test('비어 있는 첫 글자를 고른다', async () => {

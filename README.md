@@ -7,13 +7,13 @@
 ![Version](https://img.shields.io/badge/version-0.3.1-informational.svg)
 
 > A table of contents for long explanations in [Claude Code](https://claude.com/claude-code) —
-> every section is saved exactly as written, so you can replay it later with `/recall`.
+> every section is saved exactly as written, so you can replay it later with `/trail-recall`.
 
 Long explanations branch like a tree, but a conversation is a single line. Follow one branch and
 **you lose your way back.**
 
 learn-trail shows the outline of what Claude is explaining and **where you are in it** in the
-**Learning Trail** pane, and **saves each section verbatim**. Type `/recall 1.3` days later and you get the exact
+**Learning Trail** pane, and **saves each section verbatim**. Type `/trail-recall 1.3` days later and you get the exact
 explanation back — not a summary. It survives across sessions.
 
 ```
@@ -31,14 +31,15 @@ Current session
 ────────────────────────────────
 recording
 /trail off             stop recording
-/recall 1.2            replay a section
-/recall 1              replay a whole topic
-/recall 1.1,3  1.2-4   pick sections · ranges
-/drop 1                delete a topic
+/trail-recall 1.2      replay a section
+/trail-recall 1        replay a whole topic
+/trail-recall 1.1,3    pick sections
+/trail-recall 1.2-4    pick a range
+/trail-drop 1          delete a topic
 /trail close           close the pane
 ctrl+x, tab            focus the pane
 Enter                  fold · switch topic · replay section
-/drop all              delete all records
+/trail-drop all        delete all records
 
 Topics untouched for 7+ days — delete?
   ✕ 2. Wiring up Vertica (9 days ago)  keep
@@ -50,7 +51,7 @@ instructions given to Claude are currently in **Korean**.</sub>
 ## Features
 
 - **Outline pane** — topics, sections, the current position and side questions, at a glance
-- **Verbatim replay** — `/recall` returns the saved text, not a regenerated answer
+- **Verbatim replay** — `/trail-recall` returns the saved text, not a regenerated answer
 - **Pick what to replay** — a whole topic, one section, a list or a range
 - **Persistent** — kept in plugin storage across sessions; stale topics are offered for cleanup
 - **Zero ceremony** — once turned on, Claude lays out the outline by itself
@@ -81,8 +82,8 @@ user-scope install also loads in the desktop app.
 ```
 /trail                                       ← open the pane and start recording
 Explain the basics of backend, section by section
-/recall 1                                    ← replay all of topic 1
-/recall 1.3                                  ← just section 3
+/trail-recall 1                              ← replay all of topic 1
+/trail-recall 1.3                            ← just section 3
 ```
 
 Nothing happens until you type `/trail`. While it is on, Claude lays out an outline before a
@@ -96,27 +97,26 @@ answer on those headings and saves one note per section.
 | `/trail` | **Open the pane and start recording** |
 | `/trail close` | Close the pane (recording continues) |
 | `/trail off` | Stop recording (saved notes stay) |
-| `/recall` | Current section of the current topic |
-| `/recall 1` | **All** of topic 1 |
-| `/recall 1.2` | Section 2 of topic 1 |
-| `/recall 1.1,3` · `/recall 1.2-4` | A list · a range (mix them: `1.1,3-5`) |
-| `/recall 2a` · `/recall 2a.3` | Side question `a` of topic 2 (whole · section 3) |
-| `/recall hikari` · `/recall hikari 2` | By title prefix when you forget the number (whole topic · one section) |
-| `/drop` | Delete the current topic and its descendants. |
-| `/drop 1` · `/drop 2a` | Delete a topic or side question and its descendants. |
-| `/drop hikari` | Delete a topic by title. Use its number if the title matches more than one topic. |
-| `/drop all` | Delete all records. |
+| `/trail-recall` | Current section of the current topic |
+| `/trail-recall 1` | **All** of topic 1 |
+| `/trail-recall 1.2` | Section 2 of topic 1 |
+| `/trail-recall 1.1,3` · `/trail-recall 1.2-4` | A list · a range (mix them: `1.1,3-5`) |
+| `/trail-recall 2a` · `/trail-recall 2a.3` | Side question `a` of topic 2 (whole · section 3) |
+| `/trail-recall hikari` · `/trail-recall hikari 2` | By title prefix when you forget the number (whole topic · one section) |
+| `/trail-drop` | Delete the current topic and its descendants. |
+| `/trail-drop 1` · `/trail-drop 2a` | Delete a topic or side question and its descendants. |
+| `/trail-drop hikari` | Delete a topic by title. Use its number if the title matches more than one topic. |
+| `/trail-drop all` | Delete all records. |
 
-`/drop` accepts whole topics. Use the topic number for titles that look like section addresses, lists, or ranges.
-If another plugin uses `/drop`, use `/trail drop` with the same arguments.
+`/trail-drop` accepts whole topics. Use the topic number for titles that look like section addresses, lists, or ranges.
 
-**Type the number the pane shows.** See `1.3`, type `/recall 1.3`. Deleted topic numbers are
+**Type the number the pane shows.** See `1.3`, type `/trail-recall 1.3`. Deleted topic numbers are
 never reused (deleting everything starts again from 1).
 
 Learning Trail lists the current session first. Earlier sessions start collapsed, and records
-without session information appear under **Earlier records**. Use `/recall` to replay a topic
+without session information appear under **Earlier records**. Use `/trail-recall` to replay a topic
 from any session. Topics untouched for more than seven days appear in the cleanup section at
-the bottom. The **Delete all records** button fills the prompt with `/drop all`. Press
+the bottom. The **Delete all records** button fills the prompt with `/trail-drop all`. Press
 Enter in the prompt to run it.
 
 ### Side questions
@@ -124,7 +124,7 @@ Enter in the prompt to run it.
 A "wait, what's that?" detour becomes a side question. It doesn't take a topic number: it gets the
 parent's number plus a letter — `2a`, `2b` from topic 2, `2aa` for a side question of `2a`.
 Deleted letters are reused (delete `2b`, the next one is `2b` again). Side answers are saved
-verbatim too, and stay replayable with `/recall 2a` after you return.
+verbatim too, and stay replayable with `/trail-recall 2a` after you return.
 
 ```
 ▾ 2. nginx and reverse proxies  ✕
@@ -199,7 +199,7 @@ Step 2 is the point: measure before changing anything. The bytes tell you the ca
 
 ## Limitations
 
-- Pressing Enter on a section row fills `/recall 1.3` into the prompt box rather than sending it.
+- Pressing Enter on a section row fills `/trail-recall 1.3` into the prompt box rather than sending it.
   Sending it straight away would start a model turn that rewrites the explanation; one more Enter
   replays the saved text verbatim.
 - Number shortcuts go up to 9. An outline longer than nine sections is a sign the explanation is

@@ -6,16 +6,15 @@ import type { Trail, Trails } from '../types'
 const PANE = 'learn-trail'
 const PANE_TITLE = 'Learning Trail'
 
-/** 패널 안내 상자의 왼쪽(명령) 칸 폭. 가장 긴 "/recall 1.1,3  1.2-4" 가 20칸이다 */
+/** 패널 안내 상자의 왼쪽(명령) 칸 폭. 가장 긴 "/trail-recall 1.1,3" 이 19칸이다 */
 const HELP_HOW = 22
 
 /**
- * /recall 의 실제 이름. 다른 플러그인(pstack 의 /pstack:recall)이 같은 이름을 쥐고 있으면
- * 호스트가 등록을 거부하고, 그 예외가 session.start 를 끊어 trail 도구까지 등록되지 않았다
- * (2026-11-03). 그때는 /trail-recall 로 물러나고 안내 문구도 이 이름을 쓴다.
+ * 명령은 모두 trail- 을 붙인다. /recall 은 pstack 의 /pstack:recall 과 겹쳐 등록이 거부됐고
+ * (2026-11-03), 겹칠 때만 이름을 바꾸면 설치된 플러그인에 따라 명령 이름이 달라졌다.
  */
-let recallCommand = '/recall'
-let dropCommand = '/drop'
+const RECALL = '/trail-recall'
+const DROP = '/trail-drop'
 
 /** 패널로 들어오는 엔진 동작. 기본 키는 ctrl+x tab 이다 */
 const FOCUS_ACTION = 'abovePrompt:focus'
@@ -330,7 +329,7 @@ const TOPIC_ID = /^\d+[a-z]*$/
 const ITEM_PICK = /^[\d,-]+$/
 
 /**
- * `/recall` 뒤에 적은 것을 읽는다.
+ * `/trail-recall` 뒤에 적은 것을 읽는다.
  *
  * `2` 는 2번 주제 전체, `2.3` 은 2번 주제의 3번, `2.1,3` · `2.2-4` 는 여러 항목,
  * `2a` · `2a.3` 은 2번에서 갈라진 곁가지 전체 · 그 3번,
@@ -338,7 +337,7 @@ const ITEM_PICK = /^[\d,-]+$/
  * 1부터, 안에서는 0부터다.
  *
  * 맨 숫자 하나는 주제 번호다. 예전에는 "지금 주제의 항목" 이었는데, 패널에 `1.3` 처럼
- * 주제.항목으로 찍히니 `/recall 3` 이 3번 주제인지 3번 항목인지 헷갈렸다(2026-10-13).
+ * 주제.항목으로 찍히니 `/trail-recall 3` 이 3번 주제인지 3번 항목인지 헷갈렸다(2026-10-13).
  * 이름과 함께 오거나 `1,3` 처럼 묶음이면 항목이다 — 그때는 헷갈릴 게 없다.
  */
 export const parseArgs = (args: string, maxRange = 1_000): RecallArgs => {
@@ -395,7 +394,7 @@ const recallText = (t: Trail | undefined, at?: number): string => {
 }
 
 /**
- * 여러 항목을 한 번에 — `/recall 1` 이면 전체, `/recall 1.1,3` 이면 고른 것만.
+ * 여러 항목을 한 번에 — `/trail-recall 1` 이면 전체, `/trail-recall 1.1,3` 이면 고른 것만.
  *
  * 번호는 이미 범위를 확인하고 들어온다. 저장 안 된 항목도 빼지 않고 그렇다고 적는다 —
  * 빠져 있으면 원래 없던 항목인 줄 안다.
@@ -510,7 +509,7 @@ export const splitSections = (text: string, itemCount: number): Map<number, stri
  * 건드리지 않는다. 예전에는 부모를 덮어쓸까 봐 곁가지 답을 아예 버렸다(2026-10-14).
  *
  * 이번 턴에 도구를 안 불렀으면(`armed` 가 아니면) 담지 않는다. 그 답은 목차와 상관없는
- * 대화다 — `/recall 1.1` 로 커서를 1번에 옮긴 뒤 다른 얘기를 하니, 그 답이 1번 본문을
+ * 대화다 — `/trail-recall 1.1` 로 커서를 1번에 옮긴 뒤 다른 얘기를 하니, 그 답이 1번 본문을
  * 덮어썼다(2026-10-13).
  */
 export const captureTarget = (all: Trails, armed: boolean): Trail | undefined => {
@@ -564,19 +563,19 @@ const selectRecall = (all: Trails, args: string) => {
   const maxRange = Math.max(1_000, ...topics.map(t => t.items.length))
   const { topic, name, picks, bad } = parseArgs(args, maxRange)
   if (bad !== undefined) {
-    return { error: `"${bad}" 은 읽을 수 없습니다. 예: ${recallCommand} 1 · 1.2 · 1.1,3 · 1.2-4` }
+    return { error: `"${bad}" 은 읽을 수 없습니다. 예: ${RECALL} 1 · 1.2 · 1.1,3 · 1.2-4` }
   }
 
   let t = currentOf(all)
   if (topic !== undefined) {
     t = all.byTopic[topic]
     if (!t) {
-      return { error: `${topic}${/^\d+$/.test(topic) ? '번' : ''} 주제가 없습니다.${trailList(topics, recallCommand, '.1')}` }
+      return { error: `${topic}${/^\d+$/.test(topic) ? '번' : ''} 주제가 없습니다.${trailList(topics, RECALL, '.1')}` }
     }
   } else if (name !== undefined) {
     t = matchingTitles(topics, name)[0]
     if (!t && topics.length > 0) {
-      return { error: `"${name}" 에 맞는 주제가 없습니다.${trailList(topics, recallCommand, '.1')}` }
+      return { error: `"${name}" 에 맞는 주제가 없습니다.${trailList(topics, RECALL, '.1')}` }
     }
   }
 
@@ -620,7 +619,7 @@ const runRecall = async ($: EngineInterface, args: string) => {
   return { text: recallText(t, i) }
 }
 
-const selectDropTopic = (all: Trails, query: string, command: string): { trail: Trail } | { error: string } => {
+const selectDropTopic = (all: Trails, query: string): { trail: Trail } | { error: string } => {
   const topics = Object.values(all.byTopic)
   if (!query) {
     const trail = currentOf(all)
@@ -628,10 +627,10 @@ const selectDropTopic = (all: Trails, query: string, command: string): { trail: 
   }
   if (TOPIC_ID.test(query)) {
     const trail = all.byTopic[query]
-    return trail ? { trail } : { error: `${query} 주제가 없습니다.${trailList(topics, command)}` }
+    return trail ? { trail } : { error: `${query} 주제가 없습니다.${trailList(topics, DROP)}` }
   }
 
-  const itemError = `주제 단위로만 지울 수 있습니다. ${command} 1 또는 ${command} 2a처럼 주제 번호를 입력하세요.`
+  const itemError = `주제 단위로만 지울 수 있습니다. ${DROP} 1 또는 ${DROP} 2a처럼 주제 번호를 입력하세요.`
   const words = query.split(' ')
   const edgePicks = [words[0] ?? '', words.at(-1) ?? ''].filter(word => ITEM_PICK.test(word))
   if (/^\d+[a-z]*\./.test(query) || edgePicks.some(pick => /[,-]/.test(pick))) return { error: itemError }
@@ -641,15 +640,15 @@ const selectDropTopic = (all: Trails, query: string, command: string): { trail: 
 
   const matches = exact.length ? exact : matchingTitles(topics, query)
   if (matches.length > 1) {
-    return { error: `"${query}" 에 맞는 주제가 여러 개입니다. 번호를 입력하세요.${trailList(matches, command)}` }
+    return { error: `"${query}" 에 맞는 주제가 여러 개입니다. 번호를 입력하세요.${trailList(matches, DROP)}` }
   }
   const [trail] = matches
-  return trail ? { trail } : { error: `"${query}" 에 맞는 주제가 없습니다.${trailList(topics, command)}` }
+  return trail ? { trail } : { error: `"${query}" 에 맞는 주제가 없습니다.${trailList(topics, DROP)}` }
 }
 
-const runDrop = async ($: EngineInterface, args: string, command: string) => {
+const runDrop = async ($: EngineInterface, args: string) => {
   const query = normalizeTitle(args)
-  if (query.startsWith('all ')) return { text: `전체를 지우려면 ${command} all만 입력하세요.` }
+  if (query.startsWith('all ')) return { text: `전체를 지우려면 ${DROP} all만 입력하세요.` }
 
   const all = await read($, trails)
   if (query === 'all') {
@@ -658,7 +657,7 @@ const runDrop = async ($: EngineInterface, args: string, command: string) => {
     return { text: '주제를 전부 지웠습니다. 다음 주제는 1번부터 시작합니다.' }
   }
 
-  const selected = selectDropTopic(all, query, command)
+  const selected = selectDropTopic(all, query)
   if ('error' in selected) return { text: selected.error }
   const { trail } = selected
   await save($, without(all, trail.id))
@@ -705,34 +704,6 @@ export const register: Register = on => {
         required: ['action'],
       },
     })
-    await $.command.register({
-      name: 'trail',
-      description: `${PANE_TITLE} 패널을 열고 쌓기 시작한다 (close 닫기 · off 그만 · drop 지움)`,
-    })
-    try {
-      await $.command.register({
-        name: 'recall',
-        description: '지난 설명을 그대로 다시 본다 — /recall 1.2 (패널에 찍힌 번호)',
-      })
-    } catch {
-      // 다른 플러그인이 /recall 을 쥐고 있다. 물러나되 다시 보기는 잃지 않는다
-      recallCommand = '/trail-recall'
-      await $.command.register({
-        name: 'trail-recall',
-        description: `지난 설명을 그대로 다시 본다 — ${recallCommand} 1.2 (패널에 찍힌 번호)`,
-      })
-    }
-
-    try {
-      await $.command.register({
-        name: 'drop',
-        description: '주제나 전체 기록을 지운다 (/drop 1 · /drop all)',
-      })
-      dropCommand = '/drop'
-    } catch {
-      dropCommand = '/trail drop'
-    }
-
     // 지난 세션에서 쌓아 둔 것을 되살린다
     try {
       const saved = (await $.store.get(STORE_KEY)) as Trails | undefined
@@ -745,6 +716,19 @@ export const register: Register = on => {
     } catch {
       // 복원 실패는 조용히 넘긴다 — 빈 목차로 시작하면 된다
     }
+
+    await $.command.register({
+      name: 'trail',
+      description: `${PANE_TITLE} 패널을 열고 쌓기 시작한다 (close 닫기 · off 그만)`,
+    })
+    await $.command.register({
+      name: 'trail-recall',
+      description: `지난 설명을 그대로 다시 본다 — ${RECALL} 1.2 (패널에 찍힌 번호)`,
+    })
+    await $.command.register({
+      name: 'trail-drop',
+      description: `주제나 전체 기록을 지운다 (${DROP} 1 · ${DROP} all)`,
+    })
 
     return started
   })
@@ -877,10 +861,10 @@ export const register: Register = on => {
     if (action === 'off') {
       const all = await read($, trails)
       await save($, { ...all, on: false })
-      return { text: `그만 쌓습니다. 쌓인 것은 ${recallCommand} 로 그대로 볼 수 있습니다.` }
+      return { text: `그만 쌓습니다. 쌓인 것은 ${RECALL} 로 그대로 볼 수 있습니다.` }
     }
 
-    if (action === 'drop') return runDrop($, args, '/trail drop')
+    if (action === 'drop') return { text: `지우기는 ${DROP} 로 바뀌었습니다. 예: ${DROP} 1 · ${DROP} all` }
 
     // 패널을 여는 것 자체가 "쓰겠다" 는 뜻이다. 따로 켜게 하면, 열어 놓고 안 쌓이는
     // 걸 보며 왜 비었는지 묻게 된다 — 실제로 그랬다. 끄는 것만 따로 둔다
@@ -904,20 +888,15 @@ export const register: Register = on => {
    * 돌려줄 뿐이고, `$.session.append` 는 행을 넣어도 화면에 그려지지 않는다(system 도
    * user 도 그랬다). 그래서 대화로 받는 길은 이 명령 하나다.
    *
-   * `/recall hikari 1` · `/recall 1` · `/recall hikari` · `/recall` 을 모두 받는다.
+   * `/trail-recall hikari 1` · `/trail-recall 1` · `/trail-recall hikari` · `/trail-recall` 을 모두 받는다.
    * 어느 쪽이 주제고 어느 쪽이 번호인지는 생김새로 가른다 — 순서를 외우게 하지 않는다.
    */
-  for (const command of ['recall', 'trail-recall']) {
-    on('command.run', { command }, ($, e) => runRecall($, e.args ?? '')).catch(($, e, next) => {
-      if (next.called) return next(e)
-      return { text: `다시 보기 실패 — ${String(next.error?.message ?? next.error)}` }
-    })
-  }
+  on('command.run', { command: 'trail-recall' }, ($, e) => runRecall($, e.args ?? '')).catch(($, e, next) => {
+    if (next.called) return next(e)
+    return { text: `다시 보기 실패 — ${String(next.error?.message ?? next.error)}` }
+  })
 
-  on('command.run', { command: 'drop' }, ($, e, next) => {
-    if (dropCommand !== '/drop') return next(e)
-    return runDrop($, e.args ?? '', dropCommand)
-  }).catch(($, e, next) => {
+  on('command.run', { command: 'trail-drop' }, ($, e) => runDrop($, e.args ?? '')).catch(($, e, next) => {
     if (next.called) return next(e)
     return { text: `주제 삭제 실패 — ${String(next.error?.message ?? next.error)}` }
   })
@@ -958,7 +937,7 @@ export const register: Register = on => {
           const title = input.title ?? ''
           const items = input.items ?? []
           const no = all.nextNo
-          line = `목차 ${items.length}개 — ${title} (${recallCommand} ${no}.1)`
+          line = `목차 ${items.length}개 — ${title} (${RECALL} ${no}.1)`
           await save($, {
             ...put(startTrail(title, String(no), items, await $.session.id())),
             // 지운 번호는 다시 쓰지 않는다. 같은 번호가 다른 주제를 가리키면 헷갈린다
@@ -1005,7 +984,7 @@ export const register: Register = on => {
             line = '본문을 붙일 항목이 없다'
             break
           }
-          line = `본문 저장 (${recallCommand} ${cur.id}.${i + 1})`
+          line = `본문 저장 (${RECALL} ${cur.id}.${i + 1})`
           await save($, put({ ...cur, notes: { ...cur.notes, [String(i)]: input.text ?? '' } }))
           break
         }
@@ -1024,7 +1003,7 @@ export const register: Register = on => {
             break
           }
           const at = Math.max(0, cur.cursor)
-          line = `곁가지 열림 — ${label} (${recallCommand} ${id})`
+          line = `곁가지 열림 — ${label} (${RECALL} ${id})`
           await save($, put({ ...startTrail(label, id, items, await $.session.id()), parent: { id: cur.id, at } }))
           break
         }
@@ -1034,8 +1013,8 @@ export const register: Register = on => {
             line = '닫을 곁가지 없음'
             break
           }
-          // 곁가지는 지우지 않는다. 지금 자리만 부모로 돌린다 — 나중에 /recall 로 다시 본다
-          line = `곁가지 닫음 — ${cur.title} (${recallCommand} ${cur.id})`
+          // 곁가지는 지우지 않는다. 지금 자리만 부모로 돌린다 — 나중에 /trail-recall 로 다시 본다
+          line = `곁가지 닫음 — ${cur.title} (${RECALL} ${cur.id})`
           await save($, put(up))
           await update($, armed, () => false)
           break
@@ -1167,7 +1146,7 @@ export const register: Register = on => {
                 plain
                 dimColor={isDone && !isNow}
                 label={`${mark} ${cur.id}.${i + 1} ${item}${dot}${isNow ? '  ← 지금' : ''}`}
-                onPress={() => fill(`${recallCommand} ${cur.id}.${i + 1}`)}
+                onPress={() => fill(`${RECALL} ${cur.id}.${i + 1}`)}
               />
             )
             const kids = childrenAt(all, cur.id, i).map(c => (
@@ -1240,10 +1219,11 @@ export const register: Register = on => {
           <Text dimColor>{all.on ? '쌓는 중' : '멈춤'}</Text>
           {[
             all.on ? ['/trail off', '그만 쌓기'] : ['/trail', '다시 쌓기'],
-            [`${recallCommand} 1.2`, '설명 하나 받기'],
-            [`${recallCommand} 1`, '주제 전체 받기'],
-            [`${recallCommand} 1.1,3  1.2-4`, '여러 항목 · 범위'],
-            [`${dropCommand} 1`, '주제 지우기'],
+            [`${RECALL} 1.2`, '설명 하나 받기'],
+            [`${RECALL} 1`, '주제 전체 받기'],
+            [`${RECALL} 1.1,3`, '여러 항목'],
+            [`${RECALL} 1.2-4`, '범위'],
+            [`${DROP} 1`, '주제 지우기'],
             ['/trail close', '패널 닫기'],
             [focusKey, '패널로 들어오기'],
             ['Enter', '접기 · 바꾸기 · 항목 다시 보기'],
@@ -1255,13 +1235,12 @@ export const register: Register = on => {
               <Text dimColor>{what}</Text>
             </Box>
           ))}
-          <Button
-            key="drop-all"
-            plain
-            dimColor
-            label={`${dropCommand} all · 전체 지우기`}
-            onPress={() => fill(`${dropCommand} all`)}
-          />
+          <Box flexDirection="row">
+            <Box width={HELP_HOW} flexShrink={0}>
+              <Button key="drop-all" plain dimColor label={`${DROP} all`} onPress={() => fill(`${DROP} all`)} />
+            </Box>
+            <Text dimColor>전체 지우기</Text>
+          </Box>
         </Box>
 
         {/* 오래 묵은 주제는 한 번 묻는다. 안 물으면 패널이 길어지기만 한다.

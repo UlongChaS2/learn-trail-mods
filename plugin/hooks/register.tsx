@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Armed, Trail, Trails } from '../types'
+import type { Armed, ArmedSpot, Trail, Trails } from '../types'
 
 const PANE = 'learn-trail'
 const PANE_TITLE = 'Learning Trail'
@@ -115,11 +115,12 @@ const commit = async ($: EngineInterface, change: (all: Trails) => Trails): Prom
  * 줍는 훅이 지금 주제를 부모(25)로 읽어 곁가지(25a) 답이 부모 본문을 덮어썼다(2026-12-16).
  * 그래서 담을 곳은 답이 올 때 찾지 않고, 도구를 부른 그때 정해 store 에 둔다.
  */
-const arm = async ($: EngineInterface, topicId: string) => {
+const arm = async ($: EngineInterface, topicId: string, item?: number) => {
   try {
     const sessionId = await $.session.id()
     const armed = ((await $.store.get(ARMED_KEY)) ?? {}) as Armed
-    await $.store.set(ARMED_KEY, { ...armed, [sessionId]: topicId })
+    const spot: ArmedSpot = item === undefined ? { topic: topicId } : { topic: topicId, item }
+    await $.store.set(ARMED_KEY, { ...armed, [sessionId]: spot })
   } catch {
     // 못 박으면 이 답은 담기지 않는다. 엉뚱한 주제에 담기는 것보다 낫다
   }
@@ -549,10 +550,26 @@ export const splitSections = (text: string, itemCount: number): Map<number, stri
  * 다른 주제는 건드리지 않는다. 곁가지 답은 곁가지 본문으로 담기고 부모 항목은 그대로다.
  * 예전에는 부모를 덮어쓸까 봐 곁가지 답을 아예 버렸다(2026-10-14).
  */
-export const captureAnswer = (all: Trails, topicId: string, text: string): Trails | undefined => {
+export const captureAnswer = (
+  all: Trails,
+  topicId: string,
+  text: string,
+  item?: number,
+): Trails | undefined => {
   const cur = all.byTopic[topicId]
   // 한두 줄짜리 맞장구는 본문이 아니다
-  if (!all.on || !cur || cur.cursor < 0 || text.length < 120) return undefined
+  if (!all.on || !cur || text.length < 120) return undefined
+
+  // focus 로 한 항목을 짚고 다시 물은 답은 그 항목에만 붙인다. 원래 본문은 남긴다.
+  // 답 속 "**1)** · **2)**" 를 목차 머리말로 읽어 2·3번 본문을 덮어썼다(2026-12-16, 28.2)
+  if (item !== undefined) {
+    if (item < 0 || item >= cur.items.length) return undefined
+    const old = cur.notes[String(item)]
+    const note = old ? `${old}\n\n---\n\n${text}` : text
+    const t = touch({ ...cur, notes: { ...cur.notes, [String(item)]: note } })
+    return { ...all, byTopic: { ...all.byTopic, [topicId]: t } }
+  }
+  if (cur.cursor < 0) return undefined
 
   // 한 번에 쓴 답이면 머리말로 잘라 번호마다 담는다
   const sections = splitSections(text, cur.items.length)
@@ -867,10 +884,12 @@ export const register: Register = on => {
       // 이번 턴에 도구를 안 불렀으면 담지 않는다. 그 답은 목차와 상관없는 대화다 —
       // `/trail-recall 1.1` 로 커서를 1번에 옮긴 뒤 다른 얘기를 하니, 그 답이 1번 본문을
       // 덮어썼다(2026-10-13). 다른 세션이 박은 것이면 그 세션의 답을 기다린다
-      const topicId = (((await $.store.get(ARMED_KEY)) ?? {}) as Armed)[await $.session.id()]
-      if (!topicId) return result
+      const spot = (((await $.store.get(ARMED_KEY)) ?? {}) as Armed)[await $.session.id()]
+      if (!spot) return result
+      // 예전 모양은 주제 이름 글자 하나였다
+      const { topic, item } = typeof spot === 'string' ? { topic: spot, item: undefined } : spot
 
-      await commit($, all => captureAnswer(all, topicId, text) ?? all)
+      await commit($, all => captureAnswer(all, topic, text, item) ?? all)
     } catch {
       // 본문을 못 담아도 대화는 그대로 간다
     }
@@ -945,6 +964,8 @@ export const register: Register = on => {
     // 답을 담을 주제. 목차를 깔거나 항목을 옮긴 턴이다 — 이 턴의 답은 그 항목의 본문이다.
     // pop 이면 null 로 내린다. pop 뒤에 덧붙이는 마무리 말이 부모 항목 본문을 덮어쓰면 안 된다
     let target: string | null | undefined
+    // focus 로 짚은 항목. 이 턴의 답은 그 항목 하나에 덧붙는다
+    let item: number | undefined
 
     // 상태 갱신이 실패해도 호출 자체는 성공으로 돌려준다.
     // 패널이 안 그려지는 것보다 설명이 끊기는 게 나쁘다
@@ -990,6 +1011,7 @@ export const register: Register = on => {
                 : cur.done
             line = `${i + 1}번으로 — ${cur.items[i] ?? ''}`
             target = cur.id
+            item = i
             return put({ ...cur, cursor: i, done })
           }
           case 'next': {
@@ -1065,7 +1087,7 @@ export const register: Register = on => {
       })
 
       if (target === null) await disarm($)
-      else if (target !== undefined) await arm($, target)
+      else if (target !== undefined) await arm($, target, item)
     } catch (err) {
       line = `패널 갱신 실패 — ${String(err)}`
     }

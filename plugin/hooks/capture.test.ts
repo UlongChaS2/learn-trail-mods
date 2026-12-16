@@ -65,3 +65,14 @@ test('꺼져 있거나 목차가 끝났거나 짧은 답이면 담지 않는다'
   // 한두 줄짜리 맞장구는 본문이 아니다
   expect(captureAnswer(stale(), '1a', '네, 맞습니다.')).toBeUndefined()
 })
+
+test('focus 로 짚은 항목에 다시 답하면 그 항목에만 덧붙고 다른 항목은 그대로다', () => {
+  const all = stale()
+  const text = [body('**1) 첫 질문**'), body('**2) 둘째 질문**'), body('**3) 셋째 질문**')].join('\n')
+
+  const next = captureAnswer(all, '1', text, 0)
+
+  expect(next?.byTopic['1']?.notes['0']).toBe(`부모 1번 본문\n\n---\n\n${text}`)
+  expect(next?.byTopic['1']?.notes['1']).toBe('부모 2번 본문')
+  expect(next?.byTopic['1']?.notes['2']).toBeUndefined()
+})

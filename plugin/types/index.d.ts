@@ -77,7 +77,10 @@ export type Trails = {
  *
  * 세션들이 store 하나를 같이 쓴다. 한 칸에 두면 두 세션이 동시에 설명할 때 한쪽 답이 버려진다.
  */
-export type Armed = Record<string, string>
+export type Armed = Record<string, string | ArmedSpot>
+
+/** 답을 담을 곳. item 은 focus 로 짚은 항목(0부터) — 있으면 답을 그 항목 하나에 덧붙인다 */
+export type ArmedSpot = { topic: string; item?: number }
 
 declare module 'claude-code' {
   interface PluginState {

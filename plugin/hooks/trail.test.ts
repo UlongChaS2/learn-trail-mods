@@ -907,10 +907,10 @@ test('push 하면 답을 담을 곳이 그 곁가지로 정해진다', async ($,
   const stored = storeOf(on)
   await run($, 'trail')
   await $.tool.call({ tool: TOOL, action: 'set', title: '부모 주제', items: ['하나', '둘'] })
-  expect(stored.armed).toEqual({ [CURRENT_SESSION]: '1' })
+  expect(stored.armed).toEqual({ [CURRENT_SESSION]: { topic: '1' } })
 
   await $.tool.call({ tool: TOOL, action: 'push', label: '곁가지' })
-  expect(stored.armed).toEqual({ [CURRENT_SESSION]: '1a' })
+  expect(stored.armed).toEqual({ [CURRENT_SESSION]: { topic: '1a' } })
 
   await $.tool.call({ tool: TOOL, action: 'pop' })
   expect(stored.armed).toEqual({})

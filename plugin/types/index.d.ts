@@ -72,8 +72,15 @@ export type Trails = {
   kept: string[]
 }
 
+/**
+ * 세션 id → 그 세션의 다음 답을 담을 주제 이름. 담을 것이 없는 세션은 빠진다.
+ *
+ * 세션들이 store 하나를 같이 쓴다. 한 칸에 두면 두 세션이 동시에 설명할 때 한쪽 답이 버려진다.
+ */
+export type Armed = Record<string, string>
+
 declare module 'claude-code' {
   interface PluginState {
-    'learn-trail': { trails: Trails; armed: boolean; expandedSessions: (string | null)[] }
+    'learn-trail': { trails: Trails; expandedSessions: (string | null)[] }
   }
 }

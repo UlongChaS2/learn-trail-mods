@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Trail, Trails } from '../types'
+import type { Armed, ArmedSpot, Trail, Trails } from '../types'
 
 const PANE = 'learn-trail'
 const PANE_TITLE = 'Learning Trail'
@@ -46,6 +46,7 @@ export const focusKeyOf = (config: unknown): string => {
 /** 이 세션에서 읽은 키. 모듈을 다시 불러오면 session.start 가 다시 읽는다 */
 let focusKey = focusKeyOf(undefined)
 const STORE_KEY = 'trails'
+const ARMED_KEY = 'armed'
 
 /** 이 날수보다 오래 손 안 댄 주제는 켤 때 "지울까요" 하고 묻는다 */
 const STALE_DAYS = 7
@@ -70,34 +71,75 @@ const trails = atom({ plugin: 'learn-trail', key: 'trails' } as const, EMPTY)
 const expandedSessions = atom({ plugin: 'learn-trail', key: 'expandedSessions' } as const, [] as (string | null)[])
 
 /**
- * 이번 턴에 모델이 trail 로 목차를 깔거나 항목을 옮겼는가 — 그래야 답을 본문으로 담는다.
+ * 쌓인 것 전부 — store 가 원본이다. 지금 주제(current)만 이 세션의 atom 에서 가져온다.
  *
- * 사람이 말을 걸 때마다 내린다. 세션에만 두면 된다 — 턴을 넘어 남을 값이 아니다.
+ * 훅마다 보는 $.state 가 같은 순간이 아니다. 옛 화면을 읽은 훅이 그 모양 통째로 저장하자
+ * 1~24번 주제가 사라졌다(2026-12-16). store 는 늘 마지막 쓰기를 보여 줬다. current 는 세션마다
+ * 따로다 — 여러 세션이 store 하나를 같이 쓰니, 그걸 store 에서 읽으면 세션끼리 서로 옮긴다.
  */
-const armed = atom({ plugin: 'learn-trail', key: 'armed' } as const, false)
+const load = async ($: EngineInterface): Promise<Trails> => {
+  const mine = await read($, trails)
+  try {
+    const saved = (await $.store.get(STORE_KEY)) as Trails | undefined
+    if (saved && saved.byTopic) return { ...migrate({ ...EMPTY, ...saved }), current: mine.current }
+  } catch {
+    // store 를 못 읽으면 이 세션이 들고 있는 것으로 간다
+  }
+  return mine
+}
 
 /**
- * 도구를 이 중 하나로 부른 턴의 답만 본문이다.
- *
- * push 도 든다 — 그 뒤의 답은 곁가지 본문이다. pop 은 반대로 내린다. pop 뒤에 덧붙이는
- * 마무리 말이 부모 항목 본문을 덮어쓰면 안 된다.
- */
-const ARMING = ['set', 'focus', 'next', 'push']
-
-/**
- * state 와 store 양쪽에 쓴다.
+ * 가장 최근 것을 읽어 바꿀 곳만 바꾸고 state 와 store 양쪽에 쓴다.
  *
  * atom 은 $.state 에 얹히는데 그건 세션 단위다 — 창을 닫으면 사라진다. 이 mod 의 쓸모가
  * "나중에 다시 보기" 라서 그걸로는 반쪽이다(2026-10-08 실제로 날렸다). store 가 실패해도
- * 화면은 돌아가야 하므로 그쪽만 삼킨다.
+ * 화면은 돌아가야 하므로 그쪽만 삼킨다. atom 은 패널을 다시 그리게 하려고 둔다.
  */
-const save = async ($: EngineInterface, next: Trails) => {
-  await update($, trails, () => next)
+const commit = async ($: EngineInterface, change: (all: Trails) => Trails): Promise<void> => {
+  const base = await load($)
+  const next = change(base)
+  if (next === base) return
+  // 지금 주제를 안 옮긴 쓰기는 쓰는 순간의 current 를 둔다. 옛 화면의 current 로 되돌리지 않는다
+  await update($, trails, now => (next.current === base.current ? { ...next, current: now.current } : next))
   // 상태줄이 안 되는 곳(테스트·일부 화면)이어도 저장은 계속된다
   try {
     $.ui.status(statusOf(next))
   } catch {}
   await $.store.set(STORE_KEY, next).catch(() => {})
+}
+
+/**
+ * 이 세션의 다음 답을 그 주제의 본문으로 담는다고 박아 둔다.
+ *
+ * 답을 줍는 session.append 훅은 tool.call 훅보다 옛 $.state 를 볼 수 있다. push 직후의 답을
+ * 줍는 훅이 지금 주제를 부모(25)로 읽어 곁가지(25a) 답이 부모 본문을 덮어썼다(2026-12-16).
+ * 그래서 담을 곳은 답이 올 때 찾지 않고, 도구를 부른 그때 정해 store 에 둔다.
+ */
+const arm = async ($: EngineInterface, topicId: string, item?: number) => {
+  try {
+    const sessionId = await $.session.id()
+    const armed = ((await $.store.get(ARMED_KEY)) ?? {}) as Armed
+    const spot: ArmedSpot = item === undefined ? { topic: topicId } : { topic: topicId, item }
+    await $.store.set(ARMED_KEY, { ...armed, [sessionId]: spot })
+  } catch {
+    // 못 박으면 이 답은 담기지 않는다. 엉뚱한 주제에 담기는 것보다 낫다
+  }
+}
+
+/**
+ * 담을 곳을 내린다. 이 세션 것만 — store 는 세션들이 같이 쓰고, 다른 세션은 따로 설명 중일 수 있다.
+ */
+const disarm = async ($: EngineInterface) => {
+  try {
+    const sessionId = await $.session.id()
+    const armed = ((await $.store.get(ARMED_KEY)) ?? {}) as Armed
+    if (sessionId in armed) {
+      const { [sessionId]: _, ...rest } = armed
+      await $.store.set(ARMED_KEY, rest)
+    }
+  } catch {
+    // 못 내려도 다음 도구 호출이 다시 정한다
+  }
 }
 
 /** 곁가지 글자. 지운 자리는 다시 채운다 — 2b 를 지우고 새로 열면 다시 2b 다 */
@@ -503,20 +545,55 @@ export const splitSections = (text: string, itemCount: number): Map<number, stri
 }
 
 /**
- * 모델의 답을 지금 항목의 본문으로 담아도 되는가.
+ * 모델의 답을 그 주제의 본문으로 담은 모양. 담을 수 없으면 undefined.
  *
- * 곁가지에 들어가 있으면 지금 주제가 그 곁가지다. 답은 곁가지 본문으로 담기고 부모 항목은
- * 건드리지 않는다. 예전에는 부모를 덮어쓸까 봐 곁가지 답을 아예 버렸다(2026-10-14).
- *
- * 이번 턴에 도구를 안 불렀으면(`armed` 가 아니면) 담지 않는다. 그 답은 목차와 상관없는
- * 대화다 — `/trail-recall 1.1` 로 커서를 1번에 옮긴 뒤 다른 얘기를 하니, 그 답이 1번 본문을
- * 덮어썼다(2026-10-13).
+ * 다른 주제는 건드리지 않는다. 곁가지 답은 곁가지 본문으로 담기고 부모 항목은 그대로다.
+ * 예전에는 부모를 덮어쓸까 봐 곁가지 답을 아예 버렸다(2026-10-14).
  */
-export const captureTarget = (all: Trails, armed: boolean): Trail | undefined => {
-  if (!all.on || !armed) return undefined
-  const cur = all.byTopic[all.current]
-  if (!cur || cur.cursor < 0) return undefined
-  return cur
+export const captureAnswer = (
+  all: Trails,
+  topicId: string,
+  text: string,
+  item?: number,
+): Trails | undefined => {
+  const cur = all.byTopic[topicId]
+  // 한두 줄짜리 맞장구는 본문이 아니다
+  if (!all.on || !cur || text.length < 120) return undefined
+
+  // focus 로 한 항목을 짚고 다시 물은 답은 그 항목에만 붙인다. 원래 본문은 남긴다.
+  // 답 속 "**1)** · **2)**" 를 목차 머리말로 읽어 2·3번 본문을 덮어썼다(2026-12-16, 28.2)
+  if (item !== undefined) {
+    if (item < 0 || item >= cur.items.length) return undefined
+    const old = cur.notes[String(item)]
+    const note = old ? `${old}\n\n---\n\n${text}` : text
+    const t = touch({ ...cur, notes: { ...cur.notes, [String(item)]: note } })
+    return { ...all, byTopic: { ...all.byTopic, [topicId]: t } }
+  }
+  if (cur.cursor < 0) return undefined
+
+  // 한 번에 쓴 답이면 머리말로 잘라 번호마다 담는다
+  const sections = splitSections(text, cur.items.length)
+  if (sections.size >= 2) {
+    const notes = { ...cur.notes }
+    sections.forEach((body, idx) => {
+      notes[String(idx)] = body
+    })
+    const written = [...sections.keys()].sort((a, b) => a - b)
+    const last = written[written.length - 1] ?? cur.cursor
+    const t = touch({
+      ...cur,
+      notes,
+      // 쓴 항목은 끝낸 것으로, 마지막으로 쓴 곳을 "지금" 으로 둔다
+      done: [...new Set([...cur.done, ...written.slice(0, -1)])],
+      cursor: last,
+    })
+    return { ...all, byTopic: { ...all.byTopic, [topicId]: t } }
+  }
+
+  // 머리말이 없는 한 덩어리 답 — 지금 항목 하나에 담는다.
+  // 한 항목에 여러 번 답할 수 있다. 마지막 것이 가장 다듬어진 글이다
+  const t = touch({ ...cur, notes: { ...cur.notes, [String(cur.cursor)]: text } })
+  return { ...all, byTopic: { ...all.byTopic, [topicId]: t } }
 }
 
 /** 며칠 전인지 — 사람이 읽는 말로 */
@@ -591,7 +668,7 @@ const selectRecall = (all: Trails, args: string) => {
 }
 
 const runRecall = async ($: EngineInterface, args: string) => {
-  const all = await read($, trails)
+  const all = await load($)
   const selected = selectRecall(all, args)
   if (!selected.trail) return { text: selected.error }
 
@@ -602,20 +679,25 @@ const runRecall = async ($: EngineInterface, args: string) => {
   // 주제만 짚으면 전체다. 아무것도 안 짚으면 지금 자리 하나
   const want = picks ?? (named ? t.items.map((_, i) => i) : undefined)
 
+  /** 그 주제를 지금 주제로 세운다. cursor 를 주면 항목도 옮긴다 */
+  const show = (cursor?: number) =>
+    commit($, latest => {
+      const now = latest.byTopic[t.id]
+      if (!now) return latest
+      const moved = cursor === undefined ? now : { ...now, cursor }
+      return { ...latest, current: t.id, byTopic: { ...latest.byTopic, [t.id]: touch(moved) } }
+    })
+
   // 여럿을 보여 줄 때는 패널의 "지금" 을 그대로 둔다. 어느 하나로 옮길 근거가 없다
   if (want && want.length > 1) {
-    await save($, { ...all, current: t.id, byTopic: { ...all.byTopic, [t.id]: touch(t) } })
+    await show()
     return { text: recallManyText(t, want) }
   }
 
   // 부른 자리로 패널의 "지금" 도 옮긴다. 보여 준 것과 패널이 다르면 그게 더 헷갈린다.
   // 위치와 글은 같은 번호에서 나와야 한다
   const i = want?.[0] ?? t.cursor
-  await save($, {
-    ...all,
-    current: t.id,
-    byTopic: { ...all.byTopic, [t.id]: touch({ ...t, cursor: i }) },
-  })
+  await show(i)
   return { text: recallText(t, i) }
 }
 
@@ -650,9 +732,9 @@ const runDrop = async ($: EngineInterface, args: string) => {
   const query = normalizeTitle(args)
   if (query.startsWith('all ')) return { text: `전체를 지우려면 ${DROP} all만 입력하세요.` }
 
-  const all = await read($, trails)
+  const all = await load($)
   if (query === 'all') {
-    await save($, { ...EMPTY, on: all.on })
+    await commit($, latest => ({ ...EMPTY, on: latest.on }))
     await update($, expandedSessions, () => [])
     return { text: '주제를 전부 지웠습니다. 다음 주제는 1번부터 시작합니다.' }
   }
@@ -660,7 +742,7 @@ const runDrop = async ($: EngineInterface, args: string) => {
   const selected = selectDropTopic(all, query)
   if ('error' in selected) return { text: selected.error }
   const { trail } = selected
-  await save($, without(all, trail.id))
+  await commit($, latest => without(latest, trail.id))
   return { text: `${trail.id}. ${trail.title} — 지웠습니다.` }
 }
 
@@ -786,7 +868,7 @@ export const register: Register = on => {
     try {
       // 사람이 새로 말을 걸면 새 턴이다. 이 턴의 답은 도구를 다시 불러야 본문이 된다
       if (e.door === 'prompt') {
-        await update($, armed, () => false)
+        await disarm($)
         return result
       }
       // 모델이 쓴 답만. 사람의 말·도구 결과·알림은 본문이 아니다.
@@ -798,50 +880,16 @@ export const register: Register = on => {
         .filter(Boolean)
         .join('\n')
         .trim()
-      // 한두 줄짜리 맞장구는 본문이 아니다
-      if (text.length < 120) return result
 
-      const all = await read($, trails)
-      const cur = captureTarget(all, await read($, armed))
-      if (!cur) return result
+      // 이번 턴에 도구를 안 불렀으면 담지 않는다. 그 답은 목차와 상관없는 대화다 —
+      // `/trail-recall 1.1` 로 커서를 1번에 옮긴 뒤 다른 얘기를 하니, 그 답이 1번 본문을
+      // 덮어썼다(2026-10-13). 다른 세션이 박은 것이면 그 세션의 답을 기다린다
+      const spot = (((await $.store.get(ARMED_KEY)) ?? {}) as Armed)[await $.session.id()]
+      if (!spot) return result
+      // 예전 모양은 주제 이름 글자 하나였다
+      const { topic, item } = typeof spot === 'string' ? { topic: spot, item: undefined } : spot
 
-      // 한 번에 쓴 답이면 머리말로 잘라 번호마다 담는다
-      const sections = splitSections(text, cur.items.length)
-      if (sections.size >= 2) {
-        const notes = { ...cur.notes }
-        sections.forEach((body, idx) => {
-          notes[String(idx)] = body
-        })
-        const written = [...sections.keys()].sort((a, b) => a - b)
-        const last = written[written.length - 1] ?? cur.cursor
-        await save($, {
-          ...all,
-          byTopic: {
-            ...all.byTopic,
-            [cur.id]: touch({
-              ...cur,
-              notes,
-              // 쓴 항목은 끝낸 것으로, 마지막으로 쓴 곳을 "지금" 으로 둔다
-              done: [...new Set([...cur.done, ...written.slice(0, -1)])],
-              cursor: last,
-            }),
-          },
-        })
-        return result
-      }
-
-      // 머리말이 없는 한 덩어리 답 — 지금 항목 하나에 담는다.
-      // 한 항목에 여러 번 답할 수 있다. 마지막 것이 가장 다듬어진 글이다
-      await save($, {
-        ...all,
-        byTopic: {
-          ...all.byTopic,
-          [cur.id]: touch({
-            ...cur,
-            notes: { ...cur.notes, [String(cur.cursor)]: text },
-          }),
-        },
-      })
+      await commit($, all => captureAnswer(all, topic, text, item) ?? all)
     } catch {
       // 본문을 못 담아도 대화는 그대로 간다
     }
@@ -859,8 +907,7 @@ export const register: Register = on => {
     }
 
     if (action === 'off') {
-      const all = await read($, trails)
-      await save($, { ...all, on: false })
+      await commit($, all => ({ ...all, on: false }))
       return { text: `그만 쌓습니다. 쌓인 것은 ${RECALL} 로 그대로 볼 수 있습니다.` }
     }
 
@@ -868,8 +915,8 @@ export const register: Register = on => {
 
     // 패널을 여는 것 자체가 "쓰겠다" 는 뜻이다. 따로 켜게 하면, 열어 놓고 안 쌓이는
     // 걸 보며 왜 비었는지 묻게 된다 — 실제로 그랬다. 끄는 것만 따로 둔다
-    const all = await read($, trails)
-    if (!all.on) await save($, { ...all, on: true })
+    const all = await load($)
+    if (!all.on) await commit($, latest => ({ ...latest, on: true }))
     await $.ui.open({ id: PANE, title: PANE_TITLE }).catch(() => {})
     return {
       text: all.on
@@ -914,134 +961,140 @@ export const register: Register = on => {
     }
 
     let line = ''
+    // 답을 담을 주제. 목차를 깔거나 항목을 옮긴 턴이다 — 이 턴의 답은 그 항목의 본문이다.
+    // pop 이면 null 로 내린다. pop 뒤에 덧붙이는 마무리 말이 부모 항목 본문을 덮어쓰면 안 된다
+    let target: string | null | undefined
+    // focus 로 짚은 항목. 이 턴의 답은 그 항목 하나에 덧붙는다
+    let item: number | undefined
 
     // 상태 갱신이 실패해도 호출 자체는 성공으로 돌려준다.
     // 패널이 안 그려지는 것보다 설명이 끊기는 게 나쁘다
     try {
-      const all = await read($, trails)
-      if (!all.on) {
-        const text = `${PANE_TITLE} 기록이 꺼져 있다 (/trail 로 켠다)`
-        return { result: text, text }
-      }
-      const cur = currentOf(all)
+      const sessionId = await $.session.id()
+      await commit($, all => {
+        if (!all.on) {
+          line = `${PANE_TITLE} 기록이 꺼져 있다 (/trail 로 켠다)`
+          return all
+        }
+        const cur = currentOf(all)
 
-      /** 그 주제를 지금 주제로 세우고 저장할 모양을 만든다 */
-      const put = (t: Trail): Trails => ({
-        ...all,
-        current: t.id,
-        byTopic: { ...all.byTopic, [t.id]: touch(t) },
+        /** 그 주제를 지금 주제로 세운 모양 */
+        const put = (t: Trail): Trails => ({
+          ...all,
+          current: t.id,
+          byTopic: { ...all.byTopic, [t.id]: touch(t) },
+        })
+
+        switch (input.action) {
+          case 'set': {
+            const title = input.title ?? ''
+            const items = input.items ?? []
+            const no = all.nextNo
+            line = `목차 ${items.length}개 — ${title} (${RECALL} ${no}.1)`
+            target = String(no)
+            return {
+              ...put(startTrail(title, target, items, sessionId)),
+              // 지운 번호는 다시 쓰지 않는다. 같은 번호가 다른 주제를 가리키면 헷갈린다
+              nextNo: no + 1,
+            }
+          }
+          case 'focus': {
+            if (!cur) {
+              line = '목차가 없다'
+              return all
+            }
+            // 사람이 보는 번호는 1부터, 안에서는 0부터
+            const i = Math.max(0, Math.min((input.index ?? 1) - 1, cur.items.length - 1))
+            const done =
+              cur.cursor >= 0 && cur.cursor < i && !cur.done.includes(cur.cursor)
+                ? [...cur.done, cur.cursor]
+                : cur.done
+            line = `${i + 1}번으로 — ${cur.items[i] ?? ''}`
+            target = cur.id
+            item = i
+            return put({ ...cur, cursor: i, done })
+          }
+          case 'next': {
+            if (!cur) {
+              line = '목차가 없다'
+              return all
+            }
+            const moved = advance(cur)
+            line =
+              moved.cursor < 0
+                ? '목차 끝'
+                : `${moved.cursor + 1}번으로 — ${moved.items[moved.cursor]}`
+            target = cur.id
+            return put(moved)
+          }
+          case 'note': {
+            if (!cur) {
+              line = '본문을 붙일 목차가 없다'
+              return all
+            }
+            // 번호를 안 주면 지금 항목에 남긴다
+            const i = input.index !== undefined ? input.index - 1 : cur.cursor
+            if (i < 0 || i >= cur.items.length) {
+              line = '본문을 붙일 항목이 없다'
+              return all
+            }
+            line = `본문 저장 (${RECALL} ${cur.id}.${i + 1})`
+            return put({ ...cur, notes: { ...cur.notes, [String(i)]: input.text ?? '' } })
+          }
+          case 'push': {
+            if (!cur) {
+              line = '목차가 없다'
+              return all
+            }
+            // 곁가지도 주제 하나다. 목차를 안 주면 질문 한 줄이 한 칸짜리 목차가 된다
+            const label = input.label ?? '곁가지'
+            const items = input.items && input.items.length > 0 ? input.items : [label]
+            // 큰 주제 번호는 건드리지 않는다. 곁가지는 부모 이름 뒤 빈 글자를 받는다
+            const id = nextBranchId(all, cur.id)
+            if (!id) {
+              line = `${cur.id} 의 곁가지가 26개를 넘었다 — 하나를 지우거나 새 주제로 연다`
+              return all
+            }
+            const at = Math.max(0, cur.cursor)
+            line = `곁가지 열림 — ${label} (${RECALL} ${id})`
+            target = id
+            return put({ ...startTrail(label, id, items, sessionId), parent: { id: cur.id, at } })
+          }
+          case 'pop': {
+            const up = cur?.parent ? all.byTopic[cur.parent.id] : undefined
+            if (!cur || !up) {
+              line = '닫을 곁가지 없음'
+              return all
+            }
+            // 곁가지는 지우지 않는다. 지금 자리만 부모로 돌린다 — 나중에 /trail-recall 로 다시 본다
+            line = `곁가지 닫음 — ${cur.title} (${RECALL} ${cur.id})`
+            target = null
+            return put(up)
+          }
+          case 'clear': {
+            if (!cur) {
+              line = '지울 것 없음'
+              return all
+            }
+            line = `"${cur.title}" 지움`
+            return without(all, cur.id)
+          }
+          default: {
+            line = `모르는 action: ${input.action}`
+            return all
+          }
+        }
       })
 
-      switch (input.action) {
-        case 'set': {
-          const title = input.title ?? ''
-          const items = input.items ?? []
-          const no = all.nextNo
-          line = `목차 ${items.length}개 — ${title} (${RECALL} ${no}.1)`
-          await save($, {
-            ...put(startTrail(title, String(no), items, await $.session.id())),
-            // 지운 번호는 다시 쓰지 않는다. 같은 번호가 다른 주제를 가리키면 헷갈린다
-            nextNo: no + 1,
-          })
-          break
-        }
-        case 'focus': {
-          if (!cur) {
-            line = '목차가 없다'
-            break
-          }
-          // 사람이 보는 번호는 1부터, 안에서는 0부터
-          const i = Math.max(0, Math.min((input.index ?? 1) - 1, cur.items.length - 1))
-          const done =
-            cur.cursor >= 0 && cur.cursor < i && !cur.done.includes(cur.cursor)
-              ? [...cur.done, cur.cursor]
-              : cur.done
-          line = `${i + 1}번으로 — ${cur.items[i] ?? ''}`
-          await save($, put({ ...cur, cursor: i, done }))
-          break
-        }
-        case 'next': {
-          if (!cur) {
-            line = '목차가 없다'
-            break
-          }
-          const moved = advance(cur)
-          line =
-            moved.cursor < 0
-              ? '목차 끝'
-              : `${moved.cursor + 1}번으로 — ${moved.items[moved.cursor]}`
-          await save($, put(moved))
-          break
-        }
-        case 'note': {
-          if (!cur) {
-            line = '본문을 붙일 목차가 없다'
-            break
-          }
-          // 번호를 안 주면 지금 항목에 남긴다
-          const i = input.index !== undefined ? input.index - 1 : cur.cursor
-          if (i < 0 || i >= cur.items.length) {
-            line = '본문을 붙일 항목이 없다'
-            break
-          }
-          line = `본문 저장 (${RECALL} ${cur.id}.${i + 1})`
-          await save($, put({ ...cur, notes: { ...cur.notes, [String(i)]: input.text ?? '' } }))
-          break
-        }
-        case 'push': {
-          if (!cur) {
-            line = '목차가 없다'
-            break
-          }
-          // 곁가지도 주제 하나다. 목차를 안 주면 질문 한 줄이 한 칸짜리 목차가 된다
-          const label = input.label ?? '곁가지'
-          const items = input.items && input.items.length > 0 ? input.items : [label]
-          // 큰 주제 번호는 건드리지 않는다. 곁가지는 부모 이름 뒤 빈 글자를 받는다
-          const id = nextBranchId(all, cur.id)
-          if (!id) {
-            line = `${cur.id} 의 곁가지가 26개를 넘었다 — 하나를 지우거나 새 주제로 연다`
-            break
-          }
-          const at = Math.max(0, cur.cursor)
-          line = `곁가지 열림 — ${label} (${RECALL} ${id})`
-          await save($, put({ ...startTrail(label, id, items, await $.session.id()), parent: { id: cur.id, at } }))
-          break
-        }
-        case 'pop': {
-          const up = cur?.parent ? all.byTopic[cur.parent.id] : undefined
-          if (!cur || !up) {
-            line = '닫을 곁가지 없음'
-            break
-          }
-          // 곁가지는 지우지 않는다. 지금 자리만 부모로 돌린다 — 나중에 /trail-recall 로 다시 본다
-          line = `곁가지 닫음 — ${cur.title} (${RECALL} ${cur.id})`
-          await save($, put(up))
-          await update($, armed, () => false)
-          break
-        }
-        case 'clear': {
-          if (!cur) {
-            line = '지울 것 없음'
-            break
-          }
-          line = `"${cur.title}" 지움`
-          await save($, without(all, cur.id))
-          break
-        }
-        default: {
-          line = `모르는 action: ${input.action}`
-        }
-      }
-
-      // 목차를 깔거나 항목을 옮긴 턴이다 — 이 턴의 답은 그 항목의 본문이다
-      if (ARMING.includes(input.action ?? '')) await update($, armed, () => true)
+      if (target === null) await disarm($)
+      else if (target !== undefined) await arm($, target, item)
     } catch (err) {
       line = `패널 갱신 실패 — ${String(err)}`
     }
 
     // 목차를 깔면 패널이 없을 때 열어 준다. 설명이 시작되는 순간이 열기 좋은 때다.
     // 여는 데 실패해도 삼킨다 — 패널이 안 떠도 설명은 계속돼야 한다
-    if (input.action === 'set') {
+    if (input.action === 'set' && target !== undefined) {
       void $.ui.open({ id: PANE, title: PANE_TITLE }).catch(() => {})
     }
 
@@ -1084,7 +1137,7 @@ export const register: Register = on => {
 
     /** 주제 하나를 버린다. 지운 번호는 다시 쓰지 않는다 */
     const drop = async (key: string) => {
-      await save($, without(await read($, trails), key))
+      await commit($, now => without(now, key))
     }
 
     const folded = cur ? all.collapsed.includes(cur.id) : false
@@ -1099,19 +1152,15 @@ export const register: Register = on => {
 
     /** 그 주제로 옮긴다 */
     const go = async (id: string) => {
-      const now = await read($, trails)
-      await save($, { ...now, current: id })
+      await commit($, now => ({ ...now, current: id }))
     }
 
     /** 접거나 편다 */
-    const fold = async (key: string) => {
-      const now = await read($, trails)
-      const was = now.collapsed.includes(key)
-      await save($, {
+    const fold = (key: string) =>
+      commit($, now => ({
         ...now,
-        collapsed: was ? now.collapsed.filter(k => k !== key) : [...now.collapsed, key],
-      })
-    }
+        collapsed: now.collapsed.includes(key) ? now.collapsed.filter(k => k !== key) : [...now.collapsed, key],
+      }))
 
     const up = cur?.parent ? all.byTopic[cur.parent.id] : undefined
 
@@ -1262,8 +1311,7 @@ export const register: Register = on => {
                   dimColor
                   label="   두기"
                   onPress={async () => {
-                    const now = await read($, trails)
-                    await save($, { ...now, kept: [...now.kept, t.id] })
+                    await commit($, now => ({ ...now, kept: [...now.kept, t.id] }))
                   }}
                 />
               </Box>

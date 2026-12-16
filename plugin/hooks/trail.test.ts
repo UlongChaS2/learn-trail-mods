@@ -1,8 +1,9 @@
 import { test as engineTest, expect, mock } from 'claude-code/testing'
 import type { Engine, TestBody } from 'claude-code/testing'
 
+import type { Trails } from '../types'
+
 import {
-  captureTarget,
   crumbOf,
   focusKeyOf,
   migrate,
@@ -342,20 +343,6 @@ test('묵은 주제 — 7일이 안 됐으면 묻지 않는다', async () => {
   expect(staleOf(all as never, NOW)).toEqual([])
 })
 
-/**
- * 곁가지 답은 곁가지에 담기고 부모 본문은 그대로다.
- *
- * 부모를 덮어쓰면 /trail-recall 했을 때 원래 설명 대신 곁가지 답이 나온다. 곁가지가 지금 주제가
- * 되므로 담는 곳이 처음부터 다르다.
- */
-test('곁가지에 들어가 있으면 곁가지에 담는다', async () => {
-  const base = { on: true, nextNo: 3, collapsed: [], kept: [] }
-  const byTopic = { '1': topic(1), '2': topic(2, { id: '2', items: ['톰캣'], parent: { id: '1', at: 0 } }) }
-
-  expect(captureTarget({ ...base, current: '1', byTopic } as never, true)?.id).toBe('1')
-  expect(captureTarget({ ...base, current: '2', byTopic } as never, true)?.id).toBe('2')
-})
-
 /** 주제를 지우면 거기서 갈라진 곁가지도 같이 지운다. 지우던 곁가지면 부모로 돌아간다 */
 test('곁가지는 주제와 함께 지워진다', async () => {
   const byTopic = {
@@ -383,12 +370,6 @@ test('옛 branches 칸을 걷어 낸다', async () => {
   const now = migrate(old as never)
   expect('branches' in (now.byTopic['1'] ?? {})).toBe(false)
   expect(now.byTopic['1']?.id).toBe('1')
-})
-
-test('꺼져 있거나 목차가 끝났으면 담지 않는다', async () => {
-  const base = { nextNo: 2, collapsed: [], current: '1', kept: [] }
-  expect(captureTarget({ ...base, on: false, byTopic: { '1': topic(1) } } as never, true)).toBeUndefined()
-  expect(captureTarget({ ...base, on: true, byTopic: { '1': topic(1, { cursor: -1 }) } } as never, true)).toBeUndefined()
 })
 
 /** 꺼진 채로 모델이 도구를 불러도 아무것도 쌓지 않고, 켜는 법을 맞게 알려 준다 */
@@ -529,18 +510,6 @@ test('표시 없는 머리말만 있는 답도 나눈다', async () => {
   const parts = splitSections('1. 가\n본문 a\n2. 나\n본문 b', 8)
   expect([...parts.keys()]).toEqual([0, 1])
   expect(parts.get(1)).toContain('본문 b')
-})
-
-/**
- * 도구를 안 부른 턴의 답은 본문이 아니다.
- *
- * 2026-10-13: `/trail-recall 1.1` 로 커서가 1번에 간 뒤 recall 기능 얘기를 했더니, 그 답이
- * 1번 본문("백엔드가 하는 일")을 덮어썼다.
- */
-test('이번 턴에 trail 을 안 불렀으면 본문으로 담지 않는다', async () => {
-  const all = { on: true, nextNo: 2, collapsed: [], current: '1', kept: [], byTopic: { '1': topic(1) } }
-  expect(captureTarget(all as never, false)).toBeUndefined()
-  expect(captureTarget(all as never, true)?.id).toBe('1')
 })
 
 test('항목 번호 묶음을 읽는다', () => {
@@ -910,4 +879,60 @@ test('바꿔 둔 패널 키를 읽고, 없으면 기본 키다', async () => {
   expect(focusKeyOf({ bindings: [] })).toBe('ctrl+x, tab')
   expect(focusKeyOf({ bindings: [{ context: 'Chat', bindings: { 'alt+g': 'abovePrompt:focus' } }] })).toBe('alt+g')
   expect(focusKeyOf({ bindings: [{ context: 'Chat', bindings: { 'ctrl+k tab': 'abovePrompt:focus' } }] })).toBe('ctrl+k, tab')
+})
+
+
+/**
+ * 이 mod 가 store 에 마지막으로 쓴 값. mock.store 는 담고 있는 것을 테스트에 돌려주지 않아
+ * 쓰는 길목에서 본다. mock.store 보다 먼저 걸어야 그 위에서 듣는다.
+ */
+const storeOf = (on: Parameters<TestBody>[1], entries: Record<string, unknown> = {}) => {
+  const last: Record<string, unknown> = { ...entries }
+  for (const key of ['trails', 'armed']) {
+    on('store.set', { key }, (_, e, next) => {
+      last[key] = e.value
+      return next(e)
+    })
+  }
+  mock.store(on, entries)
+  return last
+}
+
+/**
+ * push 하면 그 뒤의 답은 곁가지 본문이다 — 담을 곳은 도구를 부른 그때 정한다.
+ *
+ * 2026-12-16: 답을 줍는 훅이 push 전의 지금 주제(25)를 읽어 곁가지(25a) 답을 부모 본문에 덮어썼다.
+ */
+test('push 하면 답을 담을 곳이 그 곁가지로 정해진다', async ($, on) => {
+  const stored = storeOf(on)
+  await run($, 'trail')
+  await $.tool.call({ tool: TOOL, action: 'set', title: '부모 주제', items: ['하나', '둘'] })
+  expect(stored.armed).toEqual({ [CURRENT_SESSION]: { topic: '1' } })
+
+  await $.tool.call({ tool: TOOL, action: 'push', label: '곁가지' })
+  expect(stored.armed).toEqual({ [CURRENT_SESSION]: { topic: '1a' } })
+
+  await $.tool.call({ tool: TOOL, action: 'pop' })
+  expect(stored.armed).toEqual({})
+})
+
+/**
+ * 이 세션의 화면에 없는 주제도 저장할 때 지우지 않는다.
+ *
+ * 2026-12-16: 옛 화면을 읽은 훅이 그 모양 통째로 저장해 1~24번 주제가 store 에서 사라졌다.
+ */
+test('store 에만 있는 주제와 본문은 다른 동작 뒤에도 남는다', async ($, on) => {
+  const stored = storeOf(on, { trails: {
+    on: true, current: '', nextNo: 3, collapsed: [], kept: [],
+    byTopic: {
+      '1': topic(1, { sessionId: 'other', notes: { '0': '쌓아 둔 본문' } }),
+      '2': topic(2, { sessionId: 'other' }),
+    },
+  } })
+  await run($, 'trail')
+  await $.tool.call({ tool: TOOL, action: 'set', title: '새 주제', items: ['가'] })
+
+  const all = stored.trails as Trails
+  expect(Object.keys(all.byTopic).sort()).toEqual(['1', '2', '3'])
+  expect(all.byTopic['1']?.notes['0']).toBe('쌓아 둔 본문')
 })

@@ -1,6 +1,8 @@
 import { test as engineTest, expect, mock } from 'claude-code/testing'
 import type { Engine, TestBody } from 'claude-code/testing'
 
+import type { Trails } from '../types'
+
 import {
   captureTarget,
   crumbOf,
@@ -910,4 +912,60 @@ test('바꿔 둔 패널 키를 읽고, 없으면 기본 키다', async () => {
   expect(focusKeyOf({ bindings: [] })).toBe('ctrl+x, tab')
   expect(focusKeyOf({ bindings: [{ context: 'Chat', bindings: { 'alt+g': 'abovePrompt:focus' } }] })).toBe('alt+g')
   expect(focusKeyOf({ bindings: [{ context: 'Chat', bindings: { 'ctrl+k tab': 'abovePrompt:focus' } }] })).toBe('ctrl+k, tab')
+})
+
+
+/**
+ * 이 mod 가 store 에 마지막으로 쓴 값. mock.store 는 담고 있는 것을 테스트에 돌려주지 않아
+ * 쓰는 길목에서 본다. mock.store 보다 먼저 걸어야 그 위에서 듣는다.
+ */
+const storeOf = (on: Parameters<TestBody>[1], entries: Record<string, unknown> = {}) => {
+  const last: Record<string, unknown> = { ...entries }
+  for (const key of ['trails', 'armed']) {
+    on('store.set', { key }, (_, e, next) => {
+      last[key] = e.value
+      return next(e)
+    })
+  }
+  mock.store(on, entries)
+  return last
+}
+
+/**
+ * push 하면 그 뒤의 답은 곁가지 본문이다 — 담을 곳은 도구를 부른 그때 정한다.
+ *
+ * 2026-12-16: 답을 줍는 훅이 push 전의 지금 주제(25)를 읽어 곁가지(25a) 답을 부모 본문에 덮어썼다.
+ */
+test('push 하면 답을 담을 곳이 그 곁가지로 정해진다', async ($, on) => {
+  const stored = storeOf(on)
+  await run($, 'trail')
+  await $.tool.call({ tool: TOOL, action: 'set', title: '부모 주제', items: ['하나', '둘'] })
+  expect(stored.armed).toEqual({ sessionId: CURRENT_SESSION, topicId: '1' })
+
+  await $.tool.call({ tool: TOOL, action: 'push', label: '곁가지' })
+  expect(stored.armed).toEqual({ sessionId: CURRENT_SESSION, topicId: '1a' })
+
+  await $.tool.call({ tool: TOOL, action: 'pop' })
+  expect(stored.armed).toBeNull()
+})
+
+/**
+ * 이 세션의 화면에 없는 주제도 저장할 때 지우지 않는다.
+ *
+ * 2026-12-16: 옛 화면을 읽은 훅이 그 모양 통째로 저장해 1~24번 주제가 store 에서 사라졌다.
+ */
+test('store 에만 있는 주제와 본문은 다른 동작 뒤에도 남는다', async ($, on) => {
+  const stored = storeOf(on, { trails: {
+    on: true, current: '', nextNo: 3, collapsed: [], kept: [],
+    byTopic: {
+      '1': topic(1, { sessionId: 'other', notes: { '0': '쌓아 둔 본문' } }),
+      '2': topic(2, { sessionId: 'other' }),
+    },
+  } })
+  await run($, 'trail')
+  await $.tool.call({ tool: TOOL, action: 'set', title: '새 주제', items: ['가'] })
+
+  const all = stored.trails as Trails
+  expect(Object.keys(all.byTopic).sort()).toEqual(['1', '2', '3'])
+  expect(all.byTopic['1']?.notes['0']).toBe('쌓아 둔 본문')
 })
